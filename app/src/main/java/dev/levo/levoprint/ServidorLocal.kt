@@ -232,7 +232,11 @@ class ServidorLocal(
       if (p.metodo == "GET" && p.ruta == "/v1/estado") return json(p, 200, m.estado(eq, ip))
       if (p.metodo == "GET" && p.ruta == "/v1/diario") return json(p, 200, m.diario(eq, ip))
       if (p.metodo == "POST" && p.ruta == "/v1/prueba") return deManejador(p, m.prueba(leerJson(p), eq, ip))
-      if (p.metodo == "POST" && p.ruta == "/v1/imprimir") return deManejador(p, m.imprimir(leerJson(p), eq, ip))
+      if (p.metodo == "POST" && p.ruta == "/v1/imprimir") {
+        // [LP-F2-M6] Igual que el .exe: el token técnico no imprime papeles del negocio.
+        if (eq.tecnico) return json(p, 403, err("TOKEN_TECNICO", "El emparejamiento técnico no imprime papeles del negocio."))
+        return deManejador(p, m.imprimir(leerJson(p), eq, ip))
+      }
       return json(p, 404, err("NO_ENCONTRADO"))
     } catch (e: CuerpoMalo) {
       return json(p, e.status, err(if (e.status == 413) "MUY_GRANDE" else "JSON_INVALIDO"))
