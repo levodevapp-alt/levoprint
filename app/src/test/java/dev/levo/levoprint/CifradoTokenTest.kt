@@ -114,8 +114,10 @@ class CifradoTokenTest {
       else { llamadas.add(p); JSONObject().put("ok", true) }
     })
     val token2 = descifrar(kp2.private, llamadas[0].getJSONArray("entregas").getJSONObject(0).getString("cifrado"))
-    assertNull(emp.validar(token))
+    // [Re-QA BAJO-1] El viejo sigue en gracia hasta que se usa el nuevo; al usarse el nuevo, el viejo deja de servir.
+    assertTrue(emp.validar(token)!!.gracia)
     assertNotNull(emp.validar(token2))
+    assertNull(emp.validar(token))
     reloj.t += 61000
     v.ciclo("dev-1", "apk/1.10.0", { _, _ -> JSONObject().put("ok", true).put("revocados", JSONArray().put("0123456789abcdef")) })
     assertNull(emp.validar(token2))

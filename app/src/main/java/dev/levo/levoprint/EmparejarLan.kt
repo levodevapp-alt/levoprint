@@ -35,11 +35,13 @@ import java.security.SecureRandom
 
 class EquipoLan(
   val id: String, var nombre: String, var hash: String, val creado: Long, var visto: Long, var vence: Long,
-  val ip: String, val origen: String = "pin", val tecnico: Boolean = false, val ref: String? = null, val app: String? = null
+  val ip: String, val origen: String = "pin", val tecnico: Boolean = false, val ref: String? = null, val app: String? = null,
+  // [Re-QA BAJO-1] token de la nube reemplazado: vale hasta que se usa el nuevo o 10 min
+  var gracia: Boolean = false
 ) {
   fun json(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("hash", hash).put("creado", creado)
     .put("visto", visto).put("vence", vence).put("ip", ip).put("origen", origen).put("tecnico", tecnico)
-    .also { if (ref != null) it.put("ref", ref); if (app != null) it.put("app", app) }
+    .also { if (ref != null) it.put("ref", ref); if (app != null) it.put("app", app); if (gracia) it.put("gracia", true) }
 
   // Para la pantalla y /v1/tecnico/estado: sin el hash.
   fun publico(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("origen", origen).put("tecnico", tecnico)
@@ -55,7 +57,7 @@ class EquipoLan(
       val vence = o.opt("vence") as? Number ?: return null
       return EquipoLan(id, o.optString("nombre", "Equipo"), hash, o.optLong("creado", 0L), o.optLong("visto", 0L), vence.toLong(),
         o.optString("ip", ""), if (o.optString("origen") == "nube") "nube" else "pin", o.optBoolean("tecnico", false),
-        (o.opt("ref") as? String)?.ifBlank { null }, (o.opt("app") as? String)?.ifBlank { null })
+        (o.opt("ref") as? String)?.ifBlank { null }, (o.opt("app") as? String)?.ifBlank { null }, o.optBoolean("gracia", false))
     }
   }
 }
@@ -75,7 +77,8 @@ class EmparejadorLan(private val archivo: File, private val ahora: () -> Long = 
     const val FALLOS_HORA = 100
     const val FALLOS_DIA = 200
     const val FALLOS_SEMANA = 500
-    const val VIDA_TOKEN_MS = 90 * DIA_MS
+    const val VIDA_TOKEN_MS = 30 * DIA_MS      // [Re-QA BAJO-2] PIN: 30 días sin uso, renovables (antes 90)
+    const val GRACIA_REEMPLAZO_MS = 10 * 60000L  // [Re-QA BAJO-1] el token anterior de la nube vale 10 min más
     const val VIDA_TECNICO_MS = 8 * HORA_MS     // [LP-F2-M6] token técnico: 8 h, no se renueva
     const val VIDA_NUBE_MS = 24 * HORA_MS       // [QA MEDIO-2] token de la nube: 24 h, no se renueva
     const val USO_RECIENTE_MS = 24 * HORA_MS    // [QA BAJO-2] no se expulsa a quien se usó en las últimas 24 h
@@ -261,7 +264,7 @@ class EmparejadorLan(private val archivo: File, private val ahora: () -> Long = 
   private fun liberarLugar(): Boolean {
     val t = ahora()
     while (equipos.size >= MAX_EQUIPOS) {
-      val libre = equipos.filter { !(it.tecnico && it.vence > t) && t - it.visto >= USO_RECIENTE_MS }.minByOrNull { it.visto }
+      val libre = equipos.filter { it.gracia || (!(it.tecnico && it.vence > t) && t - it.visto >= USO_RECIENTE_MS) }.minByOrNull { it.visto }
         ?: return false
       equipos.remove(libre)
     }
@@ -272,8 +275,11 @@ class EmparejadorLan(private val archivo: File, private val ahora: () -> Long = 
   // está lleno. [QA MEDIO-2] Vence a las 24 h y no se renueva con el uso.
   @Synchronized fun crearDeNube(app: String, ref: String, nombre: String?): Pair<String, Long>? {
     val t = ahora()
-    equipos.removeAll { it.origen == "nube" && it.ref == ref && it.app == app }
-    if (!liberarLugar()) return null
+    // [Re-QA BAJO-1] El anterior de esa ref NO se borra: queda en gracia (10 min o hasta que se use el nuevo).
+    equipos.removeAll { it.origen == "nube" && it.ref == ref && it.app == app && it.gracia }
+    val previos = equipos.filter { it.origen == "nube" && it.ref == ref && it.app == app }.map { it to it.vence }
+    for ((e, _) in previos) { e.gracia = true; e.vence = minOf(e.vence, t + GRACIA_REEMPLAZO_MS) }
+    if (!liberarLugar()) { for ((e, v) in previos) { e.gracia = false; e.vence = v }; guardar(); return null }
     val token = tokenNuevo()
     val eq = EquipoLan(idNuevo(), limpiarNombre(nombre), sha(token), t, t, t + VIDA_NUBE_MS, "", "nube", false, ref, app)
     equipos.add(eq)
@@ -300,6 +306,8 @@ class EmparejadorLan(private val archivo: File, private val ahora: () -> Long = 
         val fijo = e.tecnico || e.origen == "nube"
         if (!fijo && t - e.visto > HORA_MS) { e.visto = t; e.vence = t + VIDA_TOKEN_MS; guardar() }
         else if (fijo && t - e.visto > HORA_MS) { e.visto = t; guardar() }
+        // [Re-QA BAJO-1] Primer uso del token nuevo de la nube: el anterior (en gracia) se va ya.
+        if (e.origen == "nube" && !e.gracia && equipos.removeAll { it !== e && it.origen == "nube" && it.ref == e.ref && it.app == e.app && it.gracia }) guardar()
         return e
       }
     }

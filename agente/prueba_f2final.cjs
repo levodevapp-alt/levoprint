@@ -134,12 +134,25 @@ async function pruebaMovida() {
   reloj = 1_000_000_000_000;
   const pinN = em.pedirPin();
   const rn = em.intentar(pinN.pin.valor, 'Caja', '192.168.1.6');
-  ok(rn.ok && !rn.tecnico && !em.validar(rn.token).tecnico && Date.parse(rn.vence) === reloj + VIDA_TOKEN_MS, 'un PIN normal nunca da token técnico (90 días)');
+  ok(rn.ok && !rn.tecnico && !em.validar(rn.token).tecnico && Date.parse(rn.vence) === reloj + VIDA_TOKEN_MS, 'un PIN normal nunca da token técnico (30 días renovables)');
   const ref = 'a1b2c3d4e5f60718';
   const n1 = em.agregarNube(ref, 'Mozo Juan');
   ok(n1 && n1.token && em.validar(n1.token) && em.validar(n1.token).origen === 'nube' && !em.validar(n1.token).tecnico, 'agregarNube crea un equipo de origen nube, nunca técnico');
   const n2 = em.agregarNube(ref, 'Mozo Juan');
-  ok(n2 && em.validar(n2.token) && em.validar(n1.token) === null, 'misma ref: el token anterior deja de servir (uno por equipo)');
+  // [Re-QA BAJO-1] Renovar no deja hueco: el anterior sigue valiendo (gracia) hasta que se usa el nuevo o 10 min.
+  ok(n2 && em.validar(n1.token) && em.validar(n1.token).gracia === true, 'misma ref: el token anterior sigue en gracia mientras no se use el nuevo');
+  ok(em.validar(n2.token) && em.validar(n1.token) === null, 'al usarse el nuevo, el anterior deja de servir (uno por equipo)');
+  {
+    const g1 = em.agregarNube('9999999999999999', 'Gracia'), g2 = em.agregarNube('9999999999999999', 'Gracia');
+    ok(!!em.validar(g1.token), 'gracia: el viejo vale apenas se entrega el nuevo');
+    reloj += 10 * 60000 + 1;
+    ok(em.validar(g1.token) === null && !!em.validar(g2.token), 'a los 10 min el viejo vence aunque el nuevo no se haya usado');
+    const g3 = em.agregarNube('9999999999999999', 'Gracia');
+    ok(!!em.validar(g2.token) && !!em.validar(g3.token), 'otra renovación: el último en uso queda en gracia, el nuevo vale');
+    em.quitarRef('9999999999999999');
+    ok(em.validar(g2.token) === null && em.validar(g3.token) === null, 'revocar quita también el que estaba en gracia');
+    reloj = 1_000_000_000_000;
+  }
   ok(em.agregarNube('NO-ES-REF', 'x') === null && em.agregarNube('a1b2c3', 'x') === null, 'ref con forma inválida: no se crea nada');
   ok(em.lista().some((x) => x.origen === 'nube') && em.lista().some((x) => x.origen === 'pin'), 'lista() dice el origen de cada equipo');
   const em2 = new Emparejador(archivoEq, { ahora });
@@ -219,7 +232,8 @@ async function pruebaMovida() {
   respuesta2 = { ok: false, error: 'PARAMETRO_INVALIDO' };
   llamadas.length = 0;
   const cuenta2 = await cicloVinculos({ rpc: rpcFalso, prefijo: 'komo', device: 'dev-1', version: 'exe/1.18.0', emparejador: em3 });
-  ok(cuenta2.entregados === 0 && em3.validar(tokenAna) === null, 'pendiente de nuevo (misma ref): el token anterior se reemplaza aunque la entrega falle', cuenta2);
+  const eqViejo = em3.validar(tokenAna);
+  ok(cuenta2.entregados === 0 && eqViejo && eqViejo.gracia === true && eqViejo.vence <= Date.now() + 10 * 60000, 'pendiente de nuevo (misma ref) y entrega fallida: el anterior sigue a lo más 10 min (gracia), sin hueco', cuenta2);
   const vacio = await cicloVinculos({ rpc: async () => ({ ok: false, error: 'X' }), prefijo: 'kipu', device: 'd', version: 'v', emparejador: em3 });
   ok(vacio.pendientes === 0, 'nube con ok:false: no hace nada');
   let lanzo = false;

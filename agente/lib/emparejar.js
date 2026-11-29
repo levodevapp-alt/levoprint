@@ -12,7 +12,7 @@
 //   3) Cada pedido trae "Authorization: Bearer <token>".
 // En disco solo se guarda el sha256 del token (copiar el archivo no da
 // tokens validos). Quitar un equipo en la ventana lo deja fuera al toque.
-// El token VENCE a los 90 dias sin uso: cada uso lo renueva (un equipo que
+// El token VENCE a los 30 dias sin uso (Re-QA 29-nov; antes 90): cada uso lo renueva (un equipo que
 // imprime todos los dias no se entera; uno perdido o robado deja de servir).
 //
 // Freno contra adivinar el PIN (1 en un millon por intento):
@@ -39,9 +39,10 @@
 // [LP-F2-M1] Ademas del PIN, un equipo YA APROBADO en la app puede recibir su
 // token por la nube (agregarNube): el token viaja cifrado con la llave publica
 // de SU navegador, la nube solo ve el cifrado y lo entrega una vez (ver
-// lib/vinculosNube.js y docs/F2_IMPRESION_LOCAL.md §12.1). Mismo token, misma
-// vida de 90 dias; la ref (16 hex) identifica al equipo para reemplazar o
-// revocar (quitarRef). Nunca da token tecnico.
+// lib/vinculosNube.js y docs/F2_IMPRESION_LOCAL.md §12.1). Mismo token, pero
+// vence a las 24 h sin renovarse (QA MEDIO-2); al renovarse, el anterior queda
+// 10 min en gracia (Re-QA BAJO-1). La ref (16 hex) identifica al equipo para
+// reemplazar o revocar (quitarRef). Nunca da token tecnico.
 // [LP-F2-M6] «Emparejar técnico» (seccion Tecnico de la ventana local): PIN con
 // la marca tecnico -> token tecnico de 8 h que NO se renueva; solo ese token
 // abre /v1/tecnico/* (pantalla tecnica del ERP).
@@ -59,11 +60,17 @@ const BLOQUEO_PIN_MS = 10 * 60000;
 const HORA_MS = 3600000, DIA_MS = 24 * HORA_MS, SEMANA_MS = 7 * DIA_MS;
 // [QA MEDIO-1] Topes del contador acumulado (entre PINs, persistido).
 const FALLOS_HORA = 100, FALLOS_DIA = 200, FALLOS_SEMANA = 500;
-const VIDA_TOKEN_MS = 90 * 86400000;
+// [Re-QA BAJO-2 · 29-nov] Token del PIN: 30 dias SIN USO (antes 90). Cada uso lo renueva, asi que la caja o el mozo
+// que imprimen a diario no se enteran (igual que en LP-O02); un equipo perdido deja de servir en un mes. No rompe
+// LP-O02: el front toma el vencimiento que devuelve /v1/emparejar y, vencido, pide el PIN de nuevo.
+const VIDA_TOKEN_MS = 30 * 86400000;
+// [Re-QA BAJO-1] Al reemplazarse el token de la nube de un equipo (misma ref), el anterior sigue valiendo hasta que se
+// usa el nuevo o 10 min, lo que pase primero: la renovacion no deja un hueco sin imprimir.
+const GRACIA_REEMPLAZO_MS = 10 * 60000;
 // [LP-F2-M6] Token TECNICO (PIN de «Emparejar técnico»): 8 h y NO se renueva con el uso.
 const VIDA_TECNICO_MS = 8 * HORA_MS;
 // [LP-F2-M1 · QA MEDIO-2] Token que llega por la NUBE (sin PIN): 24 h y NO se renueva con el uso. El front lo vuelve
-// a pedir solo antes de que venza. El del PIN conserva sus 90 dias renovables.
+// a pedir solo antes de que venza. El del PIN: 30 dias renovables con el uso.
 const VIDA_NUBE_MS = 24 * HORA_MS;
 // [QA BAJO-2] Al llenarse (MAX_EQUIPOS) no se expulsa un tecnico vigente ni un equipo usado en las ultimas 24 h.
 const USO_RECIENTE_MS = 24 * HORA_MS;
@@ -255,7 +262,7 @@ class Emparejador {
     if (this.equipos.length >= MAX_EQUIPOS) {
       // Se libera el que lleva mas tiempo sin usarse, nunca un tecnico vigente ni uno usado en las ultimas 24 h.
       const libres = this.equipos
-        .filter((e) => !(e.tecnico && e.vence > ahora) && !(ahora - (e.visto || 0) < USO_RECIENTE_MS))
+        .filter((e) => e.gracia || (!(e.tecnico && e.vence > ahora) && !(ahora - (e.visto || 0) < USO_RECIENTE_MS)))
         .sort((a, b) => (a.visto || 0) - (b.visto || 0));
       if (!libres.length) return null;
       this.equipos = this.equipos.filter((e) => e !== libres[0]);
@@ -276,13 +283,25 @@ class Emparejador {
   }
 
   // [LP-F2-M1] Equipo aprobado en la app (sesion viva de un rol que imprime) que pidio su vinculo por la nube.
-  // Mismo token que el del PIN (32 bytes, sha256 en disco, 90 dias sin uso). Una ref = un equipo: si el
+  // Mismo token que el del PIN (32 bytes, sha256 en disco), 24 h fijas. Una ref = un equipo: si el
   // navegador pide otra vez (perdio la llave, otro navegador del mismo equipo), el token anterior DEJA de servir.
   // Nunca da token tecnico. null si la ref no tiene la forma de la nube.
   agregarNube(ref, nombre) {
     if (typeof ref !== 'string' || !REF_NUBE.test(ref)) return null;
-    this.equipos = this.equipos.filter((e) => !(e.origen === 'nube' && e.ref === ref));
-    return this.crearEquipo({ nombre, origen: 'nube', ref });
+    // [Re-QA BAJO-1] Los anteriores de esa ref no se borran ya: quedan en GRACIA (10 min como mucho, o hasta que se
+    // use el nuevo). Los que ya estaban en gracia se van (solo uno a la vez: el ultimo entregado y el que estaba en uso).
+    const ahora = this.ahora();
+    this.equipos = this.equipos.filter((e) => !(e.origen === 'nube' && e.ref === ref && e.gracia));
+    const previos = this.equipos.filter((e) => e.origen === 'nube' && e.ref === ref).map((e) => [e, e.vence]);
+    for (const [e] of previos) { e.gracia = true; e.vence = Math.min(e.vence, ahora + GRACIA_REEMPLAZO_MS); }
+    const r = this.crearEquipo({ nombre, origen: 'nube', ref });
+    if (!r) {
+      // Lleno: se deshace la gracia (sigue valiendo el que tenia, con su vencimiento).
+      for (const [e, vence] of previos) { delete e.gracia; e.vence = vence; }
+      this.guardar();
+      return null;
+    }
+    return r;
   }
 
   // [LP-F2-M1] El dueño revocó el vinculo en la app: se quita el equipo de esa ref (si sigue aqui).
@@ -305,6 +324,11 @@ class Emparejador {
         // [LP-F2-M6] El token tecnico NO se renueva: muere a las 8 h aunque se use.
         // [QA MEDIO-2] El de la nube tampoco: 24 h fijas.
         if (ahora - (e.visto || 0) > 3600000) { e.visto = ahora; if (!e.tecnico && e.origen !== 'nube') e.vence = ahora + VIDA_TOKEN_MS; this.guardar(); }
+        // [Re-QA BAJO-1] Primer uso del token nuevo de la nube: el anterior de esa ref (en gracia) se va ya.
+        if (e.origen === 'nube' && !e.gracia && this.equipos.some((x) => x !== e && x.origen === 'nube' && x.ref === e.ref && x.gracia)) {
+          this.equipos = this.equipos.filter((x) => !(x !== e && x.origen === 'nube' && x.ref === e.ref && x.gracia));
+          this.guardar();
+        }
         return e;
       }
     }

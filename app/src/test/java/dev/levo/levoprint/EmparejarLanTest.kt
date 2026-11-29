@@ -165,8 +165,17 @@ class EmparejarLanTest {
     val (c, _) = e.crearDeNube("kipu", "0123456789abcdef", "Caja")!!
     // [QA MEDIO-2] el de la nube vence a las 24 h
     assertEquals(r.ahora() + EmparejadorLan.VIDA_NUBE_MS, vb)
-    assertNull(e.validar(a))
+    // [Re-QA BAJO-1] el anterior sigue en gracia hasta que se usa el nuevo
+    assertTrue(e.validar(a)!!.gracia)
     assertEquals("nube", e.validar(b)!!.origen)
+    assertNull(e.validar(a))
+    // y si el nuevo no se usa, el anterior vence a los 10 min
+    val (g1, _) = e.crearDeNube("komo", "9999999999999999", "G")!!
+    val (g2, _) = e.crearDeNube("komo", "9999999999999999", "G")!!
+    assertNotNull(e.validar(g1))
+    r.t += EmparejadorLan.GRACIA_REEMPLAZO_MS + 1
+    assertNull(e.validar(g1))
+    assertNotNull(e.validar(g2))
     assertNotNull(e.validar(c))
     assertTrue(e.quitarRef("komo", "0123456789abcdef"))
     assertNull(e.validar(b))

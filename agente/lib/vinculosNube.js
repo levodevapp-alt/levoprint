@@ -75,7 +75,7 @@ async function cicloVinculos(op) {
     // [QA BAJO-2] LevoPrint lleno sin nadie a quien liberar: se rechaza con motivo (no se expulsa a nadie en uso).
     if (!alta) { entregas.push({ id: p.id, error: 'DEMASIADOS_EQUIPOS' }); cuenta.rechazados++; continue; }
     const c = cifrarToken(p.clave_pub, alta.token);
-    if (!c.ok) { emparejador.quitarRef(p.ref); entregas.push({ id: p.id, error: c.error }); cuenta.rechazados++; continue; }
+    if (!c.ok) { emparejador.quitar(alta.equipo.id); entregas.push({ id: p.id, error: c.error }); cuenta.rechazados++; continue; }
     entregas.push({ id: p.id, cifrado: c.cifrado, vence: alta.vence });
     cuenta.entregados++;
   }

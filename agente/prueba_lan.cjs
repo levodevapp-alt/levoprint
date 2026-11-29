@@ -222,7 +222,7 @@ function pruebaEmparejar() {
   ok(r.ok === true && typeof r.token === 'string' && r.token.length >= 40 && !isNaN(Date.parse(r.vence)), 'otra IP con el PIN bueno: token y vence', r);
   ok(r.equipo.nombre === 'Caja script', 'el nombre del equipo se limpia', r.equipo);
   const token = r.token;
-  ok(Math.abs(Date.parse(r.vence) - (reloj + VIDA_TOKEN_MS)) < 1000, 'el token vence a los 90 días');
+  ok(Math.abs(Date.parse(r.vence) - (reloj + VIDA_TOKEN_MS)) < 1000, 'el token vence a los 30 días sin uso');
   r = em.intentar(pin, 'Mozo', '192.168.1.22');
   ok(r.ok === false && r.error === 'SIN_PIN', 'el PIN sirve una sola vez', r);
   ok(!fs.readFileSync(archivo, 'utf8').includes(token), 'en disco no queda el token (solo su sha256)');
@@ -342,10 +342,10 @@ function pruebaEmparejar() {
   const gv = new Emparejador(archV, { ahora: () => relH });
   ok(gv.estadoBloqueo().bloqueado === false && gv.fallosAcumulados().semana === 0, 'archivo con fallos/bloqueo basura: se ignoran', gv.fallos);
 
-  // Vencido: 90 días sin uso.
+  // Vencido: 30 días sin uso.
   reloj += VIDA_TOKEN_MS + 3600000;
   const em3 = new Emparejador(archivo, { ahora: () => reloj });
-  ok(em3.validar(token) === null && em3.lista().length === 0, 'token sin uso por 90 días: vencido y purgado');
+  ok(em3.validar(token) === null && em3.lista().length === 0, 'token sin uso por 30 días: vencido y purgado');
 
   // Quitar desde la ventana.
   const em4 = new Emparejador(path.join(tmp('emparejar2'), 'eq.json'));

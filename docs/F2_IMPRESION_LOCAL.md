@@ -42,7 +42,7 @@ Estado: **código y pruebas automáticas listas; falta la prueba con hardware re
 - Solo IP de origen privada (192.168/16, 10/8, 172.16/12, loopback, link-local). `100.64/10` (datos móviles) no.
 - `Host` debe ser IP literal, `localhost` o `*.local` (corta el DNS rebinding).
 - CORS solo para `https://*.levodev.app` (+ `LEVO_ORIGENES` en desarrollo). Nunca `*`. Preflight con `Access-Control-Allow-Private-Network`.
-- Token por equipo; en disco solo su sha256. **El token vence a los 90 días sin uso** y cada uso lo renueva. Freno: 5 PIN fallidos por IP → 60 s; tope global de 30 fallos por minuto que frena pero **no anula** el PIN (nadie de la red puede impedir emparejar).
+- Token por equipo; en disco solo su sha256. **El token vence a los 30 días sin uso** (90 en el diseño original; 30 desde el Re-QA del 29-nov) y cada uso lo renueva. Freno: 5 PIN fallidos por IP → 60 s; tope global de 30 fallos por minuto que frena pero **no anula** el PIN (nadie de la red puede impedir emparejar).
 - La ventana local del .exe (`127.0.0.1:9110`) ahora rechaza órdenes de otras páginas (exige JSON, sin `Origin` ajeno y `Host` 127.0.0.1/localhost).
 - **LevoPrint no guarda ni recibe certificados, claves SOL ni llaves del cliente.** El comprobante se firma en la nube (LevoFact); el agente solo imprime papel.
 - TCP solo hacia IPv4 privada del local (**sin** 127/8 ni 169.254/16) y puertos **9100–9109**, validado en UN punto (agente: `transportes.validarDestino`/`enviar`; APK: `Motor.validar`/`enviar`; base: `_il_destino_error`). La app nunca ve el error crudo de la red.
@@ -232,6 +232,17 @@ Cambios del QA de seguridad (28-nov, GO con cambios):
 - **BAJO-3:** el token técnico **solo** abre `/v1/tecnico/*` (y `/v1/hola`): `/v1/estado`, `/v1/diario`, `/v1/prueba` e
   `/v1/imprimir` → `403 TOKEN_TECNICO`. `quitar_equipo` quita sin más otro equipo técnico; un equipo de la caja o del
   mozo (PIN o nube) solo con `{confirmar:true}` (si no, `409 CONFIRMAR`). La pantalla del ERP lo manda tras su modal.
+- **Re-QA (29-nov, GO):**
+  - **Sin hueco al renovar:** al llegar el token nuevo de un equipo (misma ref), LevoPrint conserva el anterior hasta que
+    se use el nuevo o 10 min, lo que pase primero (`gracia`). Revocar quita los dos al instante.
+  - **Token del PIN: 30 días sin uso** (antes 90), renovables con cada uso: quien imprime a diario no lo nota y un equipo
+    perdido deja de servir en un mes. No rompe LP-O02: el front toma el `vence` de `/v1/emparejar` y, vencido, pide PIN.
+    Pregunta LP-F2-Q3 en PREGUNTAS_LUIS.
+  - **`Origin` obligatorio es defensa en profundidad, no un control de acceso:** un programa fuera del navegador puede
+    inventar la cabecera. Lo que protege es el token (secreto, 24 h, revocable) y que solo se acepten IP de la red del
+    local; `Origin` solo corta el reuso torpe de un token copiado fuera de la app.
+  - **`{confirmar:true}` en `quitar_equipo` es anti-error, no un control:** cualquier técnico con su token puede mandarlo.
+    Sirve para que un toque suelto en la pantalla técnica no deje a la caja sin imprimir.
 - **BAJO-6 (pendiente, LP-F2-M8 💡):** un equipo falso en la LAN podría hacerse pasar por LevoPrint ante el front. Mitigado
   hoy porque el front solo manda su token a las IP que publicó el agente real en la nube y el token sirve solo en ese
   LevoPrint. Reto firmado en `/v1/hola` (HMAC con un secreto compartido por el latido) para la próxima tanda.
