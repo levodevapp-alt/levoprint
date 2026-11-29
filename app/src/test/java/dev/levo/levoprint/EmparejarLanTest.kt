@@ -121,18 +121,19 @@ class EmparejarLanTest {
     assertEquals(0, e2.fallosAcumulados().semana)
   }
 
-  @Test fun tokenVenceANoventaDiasSinUsoYElUsoLoRenueva() {
+  // [Re-QA BAJO-2] El token del PIN vence a los 30 días sin uso (antes 90); cada uso lo renueva.
+  @Test fun tokenVenceATreintaDiasSinUsoYElUsoLoRenueva() {
     val r = Reloj()
     val e = EmparejadorLan(File(tmp(), "eq.json"), r::ahora)
     e.pedirPin()
     val t1 = e.intentar(pinDe(e), "A", "192.168.1.2").getString("token")
     e.pedirPin()
     val t2 = e.intentar(pinDe(e), "B", "192.168.1.3").getString("token")
-    r.t += 80L * 86400000L
+    r.t += 25L * 86400000L
     assertNotNull(e.validar(t1))                         // uso: renueva t1
-    r.t += 20L * 86400000L
+    r.t += 10L * 86400000L
     assertNotNull(e.validar(t1))
-    assertNull(e.validar(t2))                            // 100 días sin uso
+    assertNull(e.validar(t2))                            // 35 días sin uso
     assertEquals(1, e.lista().size)
     assertTrue(e.quitar(e.lista()[0].id))
     assertNull(e.validar(t1))
