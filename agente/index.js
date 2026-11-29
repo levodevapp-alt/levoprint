@@ -1,5 +1,9 @@
 // ============================================================
-// LevoPrint · Agente de impresión v1.17.0 (impresora por estación: red o USB, búsqueda sola; ICBPER en el CPE;
+// LevoPrint · Agente de impresión v1.18.0 (impresora por estación: red o USB, búsqueda sola; ICBPER en el CPE;
+// [LP-F2-FINAL] 1.18: equipos aprobados en la app se vinculan SIN PIN (token cifrado por la nube, M1), la
+// impresora de red se reencuentra sola por su MAC si cambia de IP (M3) y sección «Técnico» escondida en la
+// ventana y por :9120 para la pantalla técnica del ERP (M4 base + M6). Contrato: docs/F2_IMPRESION_LOCAL.md §12;
+// guía para el técnico: docs/GUIA_TECNICA_RED.md (M5);
 // [D8] 1.17: las letras de las apps nuevas llegan del servidor (public.levoprint_apps), sin publicar otro LevoPrint;
 // [LP-O02] imprimir sin internet por la red del local :9120 con PIN y diario anti-duplicado;
 // [RCA] render local = render común de las Edges, verificado por hash) · LevoDev
@@ -38,6 +42,10 @@ const { exec, execFile, spawn } = require('child_process');
 const { Diario, claveDe, claveDeNube, jobIdValido, MAX_ENVIOS_LAN } = require('./lib/diario');
 const { Emparejador } = require('./lib/emparejar');
 const lanRed = require('./lib/servidorLan');
+// [LP-F2-FINAL] M1 vincular sin PIN por la nube · M3 huella de la impresora · M4/M6 sección Técnico.
+const { cicloVinculos } = require('./lib/vinculosNube');
+const { Huellas, leerTablaArp } = require('./lib/huella');
+const tecnicoIp = require('./lib/tecnico');
 
 // --- ¿corro como .exe (SEA) o como `node index.js`? ---
 // Empaquetado como Single Executable App, `__dirname` no apunta a una
@@ -265,7 +273,7 @@ const INTERVALO_MAX_MS = 6000;  // sin trabajo: se espacia de a poco hasta 6 s
 const CONFIG_CADA_MS = (!esExe && parseInt(process.env.LEVO_PRUEBA_CONFIG_MS || '', 10)) || 60000;
 // [O-23 · QA MEDIO-2] Versión de este agente: va en <prefijo>_agente_config (p.version = 'exe/1.13'). KUTI
 // (kuti_turno_print) solo manda el papel TURNO a un local cuyos agentes vivos lo saben dibujar; KOMO/KIPU la ignoran.
-const VERSION_AGENTE = '1.17.0';
+const VERSION_AGENTE = '1.18.0';
 // [RCA · 25-nov] Ancho mínimo 24 (antes 20): el render común (el de la Edge) acota a 24, así que 20–23 imprimía a 24
 // sin decirlo. Quien tenía 20–23 en levoprint.txt pasa a 24 y lo ve escrito (consola y ventana: avisoAncho).
 const ANCHO_MIN = 24, ANCHO_MAX = 100;
@@ -783,7 +791,7 @@ async function imprimirDestino(d, texto) {
   if (!d) throw errorCodigo('SIN_ESTACION', 'el trabajo no trae una estación conocida');
   if (d.transporte === 'red') {
     if (!d.ip) throw errorCodigo('SIN_IP', 'estacion sin IP');
-    return conCandado(claveDestino(d), () => imprimirRaw(d.ip, d.puerto || 9100, texto));
+    return imprimirRed(d, texto);
   }
   if (!d.propio) throw errorCodigo('IMPRESORA_EN_OTRO_EQUIPO', 'la impresora de ' + (d.nombre || 'esta estacion') + ' esta conectada a otro equipo');
   if (d.transporte === 'usb') {
@@ -791,6 +799,65 @@ async function imprimirDestino(d, texto) {
     return conCandado(claveDestino(d), () => imprimirUsbWin(d.usbId, texto));
   }
   throw errorCodigo('TRANSPORTE_NO_SOPORTADO', 'esta PC no imprime por Bluetooth directo: instala la impresora en Windows y elígela como USB');
+}
+
+// [LP-F2-M3] Impresora de red con huella (MAC, lib/huella.js). La IP de la nube manda, salvo que
+// la impresora se haya MOVIDO (DHCP): entonces se usa la IP donde se reencontró su MAC.
+// Solo si el papel no salió porque la IP no contesta (conexión rechazada o sin respuesta ANTES de
+// mandar un byte) se busca la misma MAC en la red y se reintenta UNA vez. Un DUDOSO (falló a mitad)
+// nunca se reintenta aquí: lo decide el diario, con sello REIMPRESION.
+// Una movida solo lleva a una IP de la red del local (la subred de prueba 127.0.0.x, solo con node index.js).
+const ipMovidaValida = (ip) => esIpPrivada(ip) || (!!AJUSTE_PRUEBA('LEVO_BUSCAR_SUBRED') && /^127\./.test(String(ip)));
+async function imprimirRed(d, texto) {
+  const puerto = d.puerto || 9100;
+  const mov = huellas ? huellas.movidaDe(d.ip, puerto) : null;
+  const ip = mov && ipMovidaValida(mov.ip) ? mov.ip : d.ip;
+  try {
+    await conCandado('red:' + ip + ':' + puerto, () => imprimirRaw(ip, puerto, texto));
+  } catch (e) {
+    if (!huellas || (e && e.dudoso) || MODO_CONSOLA) throw e;
+    const nueva = await huellas.reencontrar(d.ip, puerto).catch(() => null);
+    if (!nueva || !ipMovidaValida(nueva.ip) || nueva.ip === ip) throw e;
+    console.log(`[huella] ${d.nombre || 'estacion'}: la impresora ya no está en ${ip}; se reintenta en ${nueva.ip}.`);
+    await conCandado('red:' + nueva.ip + ':' + puerto, () => imprimirRaw(nueva.ip, puerto, texto));
+    corregirMovidaEnNube(d.ip, puerto, nueva.ip);
+    return;
+  }
+  if (huellas) huellas.aprender(ip, puerto).catch(() => { /* sin ARP: sin huella */ });
+}
+
+// [LP-F2-M3] Con internet, la ruta de cada estación que apuntaba a la IP vieja se corrige en la nube
+// (agente_estacion_elegir, como «¿Salió? → Sí»). Una vez por movida; en segundo plano.
+const movidasReportadas = new Set();
+function corregirMovidaEnNube(ipVieja, puerto, ipNueva) {
+  const k = ipVieja + ':' + puerto + '>' + ipNueva;
+  if (movidasReportadas.has(k) || !nubeEnLinea()) return;
+  movidasReportadas.add(k);
+  (async () => {
+    // Que la nube «vea» la IP nueva antes de elegirla (si no: DESTINO_NO_VISTO).
+    try { await buscarImpresoras('impresora movida'); } catch (_) { /* sigue */ }
+    for (const v of vinculos.slice()) {
+      for (const id of v.estaciones.keys()) {
+        const dd = destinoDe(v, id);
+        if (!dd || dd.transporte !== 'red' || dd.ip !== ipVieja || (dd.puerto || 9100) !== puerto) continue;
+        const r = await elegirDestino(v, id, 'red', ipNueva + ':' + puerto, dd.nombre).catch(() => ({ ok: false }));
+        console.log(`[huella ${v.prefijo}] ruta de ${dd.nombre || id} en la app: ${r.ok ? 'corregida a ' + ipNueva : 'no se pudo corregir (' + (r.error || 'red') + '); sigue la movida local'}`);
+      }
+    }
+  })().catch(() => { movidasReportadas.delete(k); });
+}
+
+// [LP-F2-M3] La nube ya trae la IP nueva (o nadie usa la vieja): la movida local sobra.
+function limpiarMovidas() {
+  if (!huellas) return;
+  const usadas = new Set();
+  for (const v of vinculos) for (const id of v.estaciones.keys()) {
+    const dd = destinoDe(v, id);
+    if (dd && dd.transporte === 'red' && dd.ip) usadas.add(dd.ip + ':' + (dd.puerto || 9100));
+  }
+  for (const k of Object.keys(huellas.resumen().movidas)) {
+    if (!usadas.has(k)) { const [ip, p] = k.split(':'); huellas.olvidarMovida(ip, p); }
+  }
 }
 
 // --- Estado de la búsqueda (lo comparten todos los vínculos: es el mismo equipo) ---
@@ -825,6 +892,8 @@ function buscarImpresoras(motivo) {
       usbDisponible() ? listarUsb().catch((e) => { console.error('[buscar] usb: ' + e.message); return []; }) : Promise.resolve([]),
     ]);
     busqueda.red = red; busqueda.usb = usb; busqueda.ts = Date.now();
+    // [LP-F2-M3] Una lectura de ARP para anotar la MAC de cada impresora de red encontrada.
+    if (huellas && red.length) await huellas.aprenderVarias(red.map((x) => String(x.ref).split(':')[0]), PUERTO_IMPRESORA).catch(() => 0);
     busqueda.usbAviso = textoUsbAviso();
     busqueda.md5 = md5Lista(encontradasActuales());
     console.log('[buscar] ' + (motivo || '') + ': ' + red.length + ' de red, ' + usb.length + ' USB (' + (Date.now() - t0) + ' ms)');
@@ -1060,6 +1129,11 @@ async function refrescarConfig(v) {
   guardarRutas();
   try { await latidoLan(v); }
   catch (e) { if (esAgenteInvalido(e)) throw e; console.error(`[lan ${v.prefijo}] ${e.message}`); }
+  // [LP-F2-M1] Equipos aprobados en la app que piden su vínculo sin PIN (solo con «Imprimir sin internet» encendido).
+  try { await vinculosNube(v); }
+  catch (e) { if (esAgenteInvalido(e)) throw e; console.error(`[vinculos ${v.prefijo}] ${e.message}`); }
+  // [LP-F2-M3] La nube ya trae la IP nueva de una impresora movida: la movida local sobra.
+  limpiarMovidas();
   console.log(`[cfg ${v.prefijo}] ${v.estaciones.size} estaciones:`,
     [...v.estaciones.keys()].map((id) => { const d = destinoDe(v, id); return `${d.nombre}@${textoDestino(d) || 'SIN-IMPRESORA'}`; }).join(' · '));
 }
@@ -1474,11 +1548,24 @@ const TIPOS_LAN = ['COMANDA', 'PRECUENTA', 'TICKET', 'PRUEBA'];
 const lan = { activo: /^(1|si|sí|true)$/i.test(String(process.env.LEVO_LAN || '').trim()), servidor: null, puerto: null, error: null, abriendo: null };
 // Se crean en arrancar(), recién con el candado de una instancia: un segundo LevoPrint que se abre
 // y se cierra no debe compactar el diario del que imprime.
-let diario = null, emparejador = null;
+let diario = null, emparejador = null, huellas = null;
+// [LP-F2-M3] Tabla ARP de Windows (sin consola visible, 5 s máx). Solo lectura: no cambia nada del equipo.
+function leerArp() {
+  if (AJUSTE_PRUEBA('LEVO_PRUEBA_ARP')) return Promise.resolve(fs.readFileSync(AJUSTE_PRUEBA('LEVO_PRUEBA_ARP'), 'utf8'));
+  return new Promise((resolve, reject) => {
+    execFile('arp', ['-a'], { timeout: 5000, windowsHide: true, maxBuffer: 1 << 20 }, (err, out) => (err ? reject(err) : resolve(String(out || ''))));
+  });
+}
 function iniciarDatosLan() {
   try { fs.mkdirSync(DIR_DATOS, { recursive: true }); } catch { /* ya existe o solo lectura */ }
   diario = new Diario(path.join(DIR_DATOS, 'levoprint-diario.jsonl'));
   emparejador = new Emparejador(path.join(DIR_DATOS, 'levoprint-equipos.json'));
+  huellas = new Huellas({
+    archivo: path.join(DIR_DATOS, 'levoprint-huellas.json'), leerArp,
+    barrer: async () => (await buscarRed()).map((x) => String(x.ref).split(':')[0]),
+    sondear: (ip, puerto) => sondear(ip, puerto, 800),
+    log: (...a) => console.log(...a),
+  });
   if (diario.lineasMalas) console.error('[diario] ' + diario.lineasMalas + ' lineas ilegibles ignoradas (corte de luz o archivo dañado).');
 }
 
@@ -1563,8 +1650,29 @@ async function latidoLanUno(v) {
   return r;
 }
 
+// --- [LP-F2-M1] Vincular sin PIN: <prefijo>_agente_vinculos (lib/vinculosNube.js) ---
+// Solo con el servidor LAN escuchando (un token no sirve con el :9120 cerrado). Uno a la vez por
+// vínculo. RPC ausente (módulo lp_vinculo sin aplicar) -> se reintenta en 10 min, sin ruido.
+// El token y su cifrado NUNCA van al log: cicloVinculos solo devuelve cuentas.
+function vinculosNube(v) {
+  if (!lan.servidor || !emparejador || v.desactivado || v.vinculosAusenteHasta > Date.now()) return Promise.resolve(null);
+  if (v.vinculosEnCurso) return v.vinculosEnCurso;
+  v.vinculosEnCurso = cicloVinculos({
+    rpc, prefijo: v.prefijo, device: v.device, version: 'exe/' + VERSION_AGENTE, emparejador,
+    log: (...a) => console.log(...a), error: (...a) => console.error(...a),
+  }).then((c) => { v.vinculosAusenteHasta = 0; return c; }).catch((e) => {
+    if (esRpcAusente(e)) {
+      if (!v.vinculosAusenteHasta) console.log(`[vinculos ${v.prefijo}] el servidor aun no tiene ${v.prefijo}_agente_vinculos: reintento en 10 min.`);
+      v.vinculosAusenteHasta = Date.now() + LAN_CADA_MS;
+      return null;
+    }
+    throw e;
+  }).finally(() => { v.vinculosEnCurso = null; });
+  return v.vinculosEnCurso;
+}
+
 // --- Encender / apagar el :9120 ---
-const nubeEnLinea = () => vinculos.some((v) => Date.now() - (v.ultimoTomarOk || 0) < 30000);
+const nubeEnLinea =() => vinculos.some((v) => Date.now() - (v.ultimoTomarOk || 0) < 30000);
 function estacionLan(id, app) {
   if (typeof id !== 'string' || !id || id.length > 64) return null;
   const pfx = typeof app === 'string' ? app.toLowerCase() : '';
@@ -1653,6 +1761,76 @@ const manejadoresLan = {
     }
   },
 };
+// [LP-F2-M6 · M4] Rutas técnicas del :9120 (solo token técnico; servidorLan lo exige). Las usa la
+// pantalla «Técnico · LevoPrint» del ERP. Contrato: docs/F2_IMPRESION_LOCAL.md §12.4.
+function redesPropias() {
+  return Object.values(os.networkInterfaces() || {}).flat()
+    .filter((i) => i && !i.internal && (i.family === 'IPv4' || i.family === 4) && esIpPrivada(i.address))
+    .map((i) => ({ address: i.address, netmask: i.netmask || '255.255.255.0' }));
+}
+function destinoTecnico(dd) {
+  if (!dd) return {};
+  if (dd.transporte === 'red') return { ip: dd.ip || null, puerto: dd.puerto || 9100 };
+  if (dd.transporte === 'usb') return { usbId: dd.usbId || null };
+  return { btMac: dd.btMac || null };
+}
+async function enArp(ip) {
+  try { return leerTablaArp(await leerArp()).has(String(ip)); } catch { return false; }
+}
+manejadoresLan.tecnico = {
+  async estado() {
+    const h = huellas ? huellas.resumen() : { porDestino: {}, movidas: {} };
+    return {
+      ok: true, version: VERSION_AGENTE, equipo: nombreEquipo(), plataforma: 'exe', ips: lanRed.ipsLan(),
+      estaciones: vinculos.flatMap((v) => [...v.estaciones.values()].map((e) => {
+        const dd = destinoDe(v, e.id) || {};
+        const k = dd.transporte === 'red' && dd.ip ? dd.ip + ':' + (dd.puerto || 9100) : '';
+        const mov = k ? h.movidas[k] : null;
+        return {
+          id: e.id, nombre: e.nombre || '', app: v.prefijo, transporte: dd.transporte || 'red', destino: destinoTecnico(dd),
+          huella: k && h.porDestino[k] ? { mac: h.porDestino[k].mac } : null,
+          movida: mov ? { desde: dd.ip, ip: mov.ip, puerto: mov.puerto } : null,
+          listo: !errorDestinoLan(v, e.id),
+        };
+      })),
+      equipos: emparejador ? emparejador.lista().map((x) => ({ id: x.id, nombre: x.nombre, origen: x.origen, tecnico: x.tecnico, visto: x.visto, vence: x.vence })) : [],
+    };
+  },
+  async buscar() {
+    const lista = await buscarImpresoras('pantalla técnica');
+    const h = huellas ? huellas.resumen().porDestino : {};
+    return { ok: true, impresoras: lista.map((x) => ({ transporte: x.transporte, ref: x.ref, nombre: x.nombre, huella: x.transporte === 'red' && h[x.ref] ? { mac: h[x.ref].mac } : null })) };
+  },
+  async prueba(b) {
+    if (b && typeof b.estacion === 'string') return manejadoresLan.prueba(b);
+    const m = String((b && b.ref) || '').match(/^(\d{1,3}(?:\.\d{1,3}){3}):(\d{4})$/);
+    const puerto = m ? parseInt(m[2], 10) : 0;
+    if (!m || !esIpPrivada(m[1]) || puerto < 9100 || puerto > 9109) return { ok: false, status: 400, error: 'DESTINO_INVALIDO', mensaje: 'Escribe ip:puerto de una impresora de la red del local (puerto 9100 a 9109).' };
+    const texto = render({ tipo: 'PRUEBA', payload: {} });
+    try {
+      if (MODO_CONSOLA) console.log('[tecnico] prueba -> ' + m[1] + '\n' + paraConsola(texto));
+      else await conCandado('red:' + m[1] + ':' + puerto, () => imprimirRaw(m[1], puerto, texto));
+      return { ok: true };
+    } catch (e) {
+      console.error('[tecnico] prueba en ' + m[1] + ' no salio: ' + e.message);
+      return { ok: false, status: 502, error: 'IMPRESORA_NO_RESPONDE', mensaje: 'La impresora no respondió.' };
+    }
+  },
+  async identificar(b) {
+    return tecnicoIp.identificar(String((b && b.ip) || ''), { huella: (ip) => { const x = huellas && huellas.huellaDe(ip, 9100); return x ? { mac: x.mac } : null; } });
+  },
+  async cambiar_ip(b) {
+    const r = await tecnicoIp.cambiarIp(b || {}, redesPropias(), { sondear: (ip, p) => sondear(ip, p, 800), enArp });
+    console.log('[tecnico] cambiar IP ' + String((b && b.ip) || '') + ' -> ' + String((b && b.nueva) || '') + ': ' + (r.ok ? 'ok' : r.error));
+    return r;
+  },
+  async quitar_equipo(b, ctx) {
+    const id = String((b && b.id) || '');
+    if (ctx && ctx.equipo && ctx.equipo.id === id) return { ok: false, status: 400, error: 'ES_ESTE_EQUIPO', mensaje: 'Para salir usa «Desconectar».' };
+    const ok = !!id && emparejador.quitar(id);
+    return ok ? { ok: true } : { ok: false, status: 404, error: 'NO_EXISTE' };
+  },
+};
 function encenderLan() {
   if (lan.servidor) return Promise.resolve(true);
   if (lan.abriendo) return lan.abriendo;
@@ -1705,7 +1883,7 @@ function estadoLan() {
   return {
     activo: lan.activo, escuchando: !!lan.servidor, puerto: lan.puerto, error: lan.error,
     urls: lan.servidor ? lanRed.ipsLan().map((ip) => 'http://' + ip + ':' + lan.puerto) : [],
-    pin: pin ? pin.valor : null, pinVence: pin ? pin.expira : null,
+    pin: pin ? pin.valor : null, pinVence: pin ? pin.expira : null, pinTecnico: !!(pin && pin.tecnico),
     pinVenceS: pin ? Math.max(0, Math.ceil((pin.expira - Date.now()) / 1000)) : 0,
     // [QA MEDIO-3] Tras 50 PIN errados: bloqueado 10 min y luego «Otro PIN» a mano.
     // [QA MEDIO-1] pinBloqueoAcumulado: muchos fallos entre PINs; solo «Otro PIN» lo levanta.
@@ -1723,9 +1901,24 @@ async function manejarLanPin(req, res) {
   if (!lan.servidor) return responderJson(res, 400, { ok: false, error: 'LAN_APAGADO' });
   // [QA MEDIO-1] {} = «Emparejar equipo» (se niega si hay bloqueo); {desbloquear:true} = «Otro PIN» (lo levanta).
   const body = await leerBodyJson(req);
-  const r = body && body.desbloquear === true ? emparejador.pedirOtroPin() : emparejador.pedirPin();
+  // [LP-F2-M6] {tecnico:true} = «Emparejar técnico» (sección Técnico): el token que salga es técnico (8 h).
+  const r = body && body.desbloquear === true ? emparejador.pedirOtroPin() : emparejador.pedirPin({ tecnico: !!(body && body.tecnico === true) });
   if (!r.ok) return responderJson(res, 423, { ok: false, error: r.error, mensaje: r.mensaje, esperaS: r.esperaS, lan: estadoLan() });
   return responderJson(res, 200, { ok: true, lan: estadoLan() });
+}
+// [LP-F2-M6] Ventana local (127.0.0.1, ya protegida contra otras páginas): GET /tecnico/estado y
+// POST /tecnico/{buscar, prueba, identificar, cambiar_ip}. Funciona aunque «Imprimir sin internet» esté apagado.
+async function manejarTecnicoGui(req, res, nombre) {
+  const fn = Object.prototype.hasOwnProperty.call(manejadoresLan.tecnico, nombre) && nombre !== 'quitar_equipo' ? manejadoresLan.tecnico[nombre] : null;
+  const metodo = nombre === 'estado' ? 'GET' : 'POST';
+  if (!fn || req.method !== metodo) return responderJson(res, 404, { ok: false, error: 'NO_ENCONTRADO' });
+  try {
+    const r = await fn(metodo === 'POST' ? await leerBodyJson(req) : {}, null);
+    return responderJson(res, r.status || (r.ok ? 200 : 400), Object.assign({}, r, { status: undefined }));
+  } catch (e) {
+    console.error('[tecnico] ' + (e && e.message));
+    return responderJson(res, 500, { ok: false, error: 'ERROR' });
+  }
 }
 async function manejarLanQuitar(req, res) {
   const body = await leerBodyJson(req);
@@ -1944,7 +2137,28 @@ function paginaHtml() {
       </div>
     </details>
 
-    <footer>LevoPrint · LevoDev · levodev.app</footer>
+    <!-- [LP-F2-M6] Sección «Técnico» ESCONDIDA: se abre tocando 5 veces la versión del pie (o con #tecnico).
+         Para el técnico que instala: rutas, huella, búsqueda, prueba a un destino, identificar y cambiar IP (M4). -->
+    <div id="tecnicoBox" class="app" style="display:none">
+      <h2 style="margin-top:4px">Técnico</h2>
+      <div class="muted" style="font-size:13px">Herramientas de instalación. El cliente no necesita usarlas.</div>
+      <div id="tecRutas"></div>
+      <div class="fila"><span>Buscar impresoras en la red y en esta PC</span><button id="btnTecBuscar" class="secundario chico">Buscar</button></div>
+      <div id="tecEncontradas"></div>
+      <div class="muted" style="margin-top:10px; font-size:13px">IP de la impresora (y la nueva, para cambiarla)</div>
+      <input id="tecIp" type="text" maxlength="21" autocomplete="off" spellcheck="false" placeholder="192.168.1.50" style="letter-spacing:0; text-transform:none; font-size:15px; margin-top:6px">
+      <input id="tecNueva" type="text" maxlength="15" autocomplete="off" spellcheck="false" placeholder="IP nueva (opcional)" style="letter-spacing:0; text-transform:none; font-size:15px">
+      <div>
+        <button id="btnTecProbar" class="secundario chico">Papel de prueba</button>
+        <button id="btnTecIdentificar" class="secundario chico">Identificar</button>
+        <button id="btnTecCambiar" class="secundario chico">Cambiar IP</button>
+      </div>
+      <div id="tecResultado" class="msg"></div>
+      <div class="fila"><span>Pantalla técnica del ERP<br><span class="muted">Requiere «Imprimir sin internet» encendido. El PIN técnico da acceso por 8 h.</span></span><button id="btnTecPin" class="secundario chico">Emparejar técnico</button></div>
+      <div id="msgTec" class="msg"></div>
+    </div>
+
+    <footer><span id="verPie">LevoPrint ${escHtmlSrv(VERSION_AGENTE)}</span> · LevoDev · levodev.app</footer>
   </div>
 
 <script>
@@ -2029,7 +2243,9 @@ async function refrescar() {
   // [QA MEDIO-1] El PIN solo existe tras «Emparejar equipo» y vale 3 minutos.
   document.getElementById('lanPin').textContent = l.pin || '------';
   const seg = l.pinVenceS || 0;
-  document.getElementById('lanPinAyuda').textContent = l.pin
+  document.getElementById('lanPinAyuda').textContent = l.pin && l.pinTecnico
+    ? 'PIN TÉCNICO: escríbelo en la pantalla técnica del ERP. Da acceso a las herramientas por 8 h. Vence en ' + Math.floor(seg / 60) + ':' + String(seg % 60).padStart(2, '0') + '.'
+    : l.pin
     ? 'Escríbelo en la app de la caja o del mozo. Sirve una vez; vence en ' + Math.floor(seg / 60) + ':' + String(seg % 60).padStart(2, '0') + '.'
     : 'Toca «Emparejar equipo»: sale un PIN que vale 3 minutos y sirve una vez.';
   // [QA MEDIO-3] 50 PIN errados desde la red: bloqueado 10 min y luego «Otro PIN» a mano.
@@ -2045,7 +2261,9 @@ async function refrescar() {
   btnPin.disabled = !!(l.pinBloqueado && l.pinBloqueoS > 0);
   document.getElementById('lanUrls').textContent = (l.urls || []).length ? 'Dirección en la red: ' + l.urls.join(' · ') : 'Esta PC no tiene red local.';
   document.getElementById('lanEquipos').innerHTML = (l.equipos || []).map(function (q) {
-    return '<div class="fila"><span>' + esc(q.nombre) + '<br><span class="muted">Emparejado ' + esc(new Date(q.creado).toLocaleDateString()) + (q.ip ? ' · ' + esc(q.ip) : '') + '</span></span>'
+    // [LP-F2-M1 · M6] Cómo entró: con PIN, solo desde la app (aprobado por la caja o el dueño) o técnico (8 h).
+    const como = q.tecnico ? 'Técnico (vence ' + esc(new Date(q.vence).toLocaleTimeString()) + ')' : q.origen === 'nube' ? 'Vinculado solo desde la app' : 'Emparejado';
+    return '<div class="fila"><span>' + esc(q.nombre) + '<br><span class="muted">' + como + ' ' + esc(new Date(q.creado).toLocaleDateString()) + (q.ip ? ' · ' + esc(q.ip) : '') + '</span></span>'
       + '<button class="secundario chico" data-quitar-equipo="' + esc(q.id) + '">Quitar</button></div>';
   }).join('');
 
@@ -2260,6 +2478,76 @@ document.getElementById('lanEquipos').addEventListener('click', function (ev) {
   const b = ev.target.closest('button[data-quitar-equipo]');
   if (b) lanPedir('/lan/quitar', { id: b.getAttribute('data-quitar-equipo') }, 'Equipo quitado: ya no puede imprimir aquí.');
 });
+// ---- [LP-F2-M6] Sección «Técnico» (escondida: 5 toques en la versión del pie, o #tecnico) ----
+let toquesVer = 0, toqueVerTs = 0, tecnicoAbierto = false;
+function abrirTecnico() {
+  tecnicoAbierto = true;
+  document.getElementById('tecnicoBox').style.display = 'block';
+  refrescarTecnico();
+}
+document.getElementById('verPie').addEventListener('click', function () {
+  const ahora = Date.now();
+  toquesVer = ahora - toqueVerTs < 1500 ? toquesVer + 1 : 1;
+  toqueVerTs = ahora;
+  if (toquesVer >= 5) { toquesVer = 0; abrirTecnico(); }
+});
+if (location.hash === '#tecnico') abrirTecnico();
+function tecMsg(texto, clase) { const m = document.getElementById('tecResultado'); m.textContent = texto || ''; m.className = 'msg ' + (clase || ''); }
+function tecPedir(ruta, cuerpo) {
+  return j('/tecnico/' + ruta, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo || {}) }).catch(function () { return { ok: false, mensaje: 'LevoPrint no respondió.' }; });
+}
+async function refrescarTecnico() {
+  if (!tecnicoAbierto) return;
+  const r = await j('/tecnico/estado').catch(function () { return null; });
+  if (!r || !r.ok) return;
+  document.getElementById('tecRutas').innerHTML = (r.estaciones || []).map(function (s) {
+    const d = s.destino || {};
+    const ruta = s.transporte === 'red' ? (d.ip ? d.ip + ':' + (d.puerto || 9100) : 'sin IP') : s.transporte === 'usb' ? 'USB ' + (d.usbId || '') : 'Bluetooth';
+    const extra = (s.huella ? ' · MAC ' + s.huella.mac : '') + (s.movida ? ' · se movió a ' + s.movida.ip : '');
+    return '<div class="fila"><span>' + esc(s.nombre) + ' <span class="muted">(' + esc(String(s.app).toUpperCase()) + ')</span><br><span class="muted">' + esc(ruta + extra) + '</span></span>'
+      + '<span class="' + (s.listo ? 'muted' : 'msg err') + '">' + (s.listo ? 'Lista' : 'Sin impresora aquí') + '</span></div>';
+  }).join('') || '<div class="muted" style="font-size:13px">Sin estaciones (abre LevoPrint una vez con internet).</div>';
+}
+document.getElementById('btnTecBuscar').addEventListener('click', async function () {
+  const b = this; b.disabled = true; tecMsg('Buscando... (puede tardar unos 10 segundos)');
+  const r = await tecPedir('buscar');
+  b.disabled = false;
+  if (!r.ok) return tecMsg(r.mensaje || 'No se pudo buscar.', 'err');
+  tecMsg((r.impresoras || []).length + ' encontradas.', 'ok');
+  document.getElementById('tecEncontradas').innerHTML = (r.impresoras || []).map(function (x) {
+    return '<div class="fila"><span>' + esc(x.nombre) + '<br><span class="muted">' + esc(x.ref) + (x.huella ? ' · MAC ' + esc(x.huella.mac) : '') + '</span></span>'
+      + (x.transporte === 'red' ? '<button class="secundario chico" data-tec-ip="' + esc(String(x.ref).split(':')[0]) + '">Usar</button>' : '') + '</div>';
+  }).join('');
+  refrescarTecnico();
+});
+document.getElementById('tecEncontradas').addEventListener('click', function (ev) {
+  const b = ev.target.closest('button[data-tec-ip]');
+  if (b) document.getElementById('tecIp').value = b.getAttribute('data-tec-ip');
+});
+function tecIp() { return String(document.getElementById('tecIp').value || '').trim(); }
+document.getElementById('btnTecProbar').addEventListener('click', async function () {
+  const ip = tecIp().split(':')[0];
+  const r = await tecPedir('prueba', { ref: ip + ':9100' });
+  tecMsg(r.ok ? 'Papel de prueba enviado a ' + ip + '.' : (r.mensaje || 'No salió.'), r.ok ? 'ok' : 'err');
+});
+document.getElementById('btnTecIdentificar').addEventListener('click', async function () {
+  const r = await tecPedir('identificar', { ip: tecIp().split(':')[0] });
+  if (!r.ok) return tecMsg(r.mensaje || 'IP no válida.', 'err');
+  tecMsg('Marca: ' + r.marca + (r.modelo ? ' · ' + r.modelo : '') + (r.huella ? ' · MAC ' + r.huella.mac : '') + (r.web ? ' · página: ' + r.web : ' · sin página web'), 'ok');
+});
+document.getElementById('btnTecCambiar').addEventListener('click', async function () {
+  const nueva = String(document.getElementById('tecNueva').value || '').trim();
+  const r = await tecPedir('cambiar_ip', { ip: tecIp().split(':')[0], nueva: nueva });
+  if (r.ok) return tecMsg('IP cambiada.', 'ok');
+  tecMsg((r.mensaje || r.error || 'No se pudo.') + (r.pasos ? ' ' + r.pasos.join(' ') : '') + (r.web ? ' Página: ' + r.web : ''), r.error === 'MARCA_SIN_HERRAMIENTA' ? 'warn' : 'err');
+});
+document.getElementById('btnTecPin').addEventListener('click', function () {
+  const m = document.getElementById('msgTec');
+  if (!(ultimo && ultimo.lan && ultimo.lan.escuchando)) { m.textContent = 'Primero enciende «Imprimir sin internet».'; m.className = 'msg warn'; return; }
+  m.textContent = ''; m.className = 'msg';
+  lanPedir('/lan/pin', { tecnico: true }, 'PIN técnico: vale 3 minutos (arriba, en «Imprimir sin internet»).');
+});
+setInterval(refrescarTecnico, 10000);
 document.getElementById('btn58').addEventListener('click', function () { cambiarAncho(48); });
 document.getElementById('btn80').addEventListener('click', function () { cambiarAncho(64); });
 
@@ -2510,6 +2798,8 @@ function iniciarGui() {
     if (req.method === 'POST' && url === '/lan') return void manejarLan(req, res);
     if (req.method === 'POST' && url === '/lan/pin') return void manejarLanPin(req, res);
     if (req.method === 'POST' && url === '/lan/quitar') return void manejarLanQuitar(req, res);
+    // [LP-F2-M6] Sección «Técnico» escondida de esta ventana: mismas herramientas que /v1/tecnico/* del :9120.
+    if (url.startsWith('/tecnico/')) return void manejarTecnicoGui(req, res, url.slice('/tecnico/'.length));
     responderJson(res, 404, { ok: false, error: 'NO_ENCONTRADO' });
   });
   function intentarPuertos(intento) {

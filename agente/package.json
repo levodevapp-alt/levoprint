@@ -1,12 +1,12 @@
 {
   "name": "levoprint-agente",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "description": "LevoPrint · agente de impresión genérico — Realtime/polling → ESC/POS a impresoras IP. LevoDev",
   "main": "index.js",
   "type": "commonjs",
   "scripts": {
     "start": "node index.js",
-    "prueba": "node prueba_render.cjs && node prueba_integracion.cjs && node prueba_lan.cjs && node prueba_registro.cjs",
+    "prueba": "node prueba_render.cjs && node prueba_integracion.cjs && node prueba_lan.cjs && node prueba_registro.cjs && node prueba_f2final.cjs",
     "empaquetar": "node empaquetar.mjs"
   },
   "engines": { "node": ">=18" }

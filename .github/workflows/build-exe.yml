@@ -44,6 +44,9 @@ jobs:
       # [LP-O02] Imprimir sin internet: diario, PIN, servidor LAN :9120, reinicio sin red y el paquete SEA.
       - name: Prueba de impresion sin internet (LAN)
         run: node agente/prueba_lan.cjs
+      # [LP-F2-FINAL] Vincular sin PIN (cifrado que descifra WebCrypto), huella MAC, herramienta de IP y rutas tecnicas.
+      - name: Prueba de LP-F2-FINAL (M1, M3, M4, M6)
+        run: node agente/prueba_f2final.cjs
       - name: Instalar postject
         working-directory: agente
         run: npm install --no-save postject@1.0.0-alpha.6

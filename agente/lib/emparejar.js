@@ -36,6 +36,15 @@
 // siguen con su token). Preferimos eso a dejar adivinar el PIN.
 // Por que PIN local y no un secreto de la nube: funciona sin internet (que
 // es justo cuando importa) y no deja un secreto de la empresa en la BD.
+// [LP-F2-M1] Ademas del PIN, un equipo YA APROBADO en la app puede recibir su
+// token por la nube (agregarNube): el token viaja cifrado con la llave publica
+// de SU navegador, la nube solo ve el cifrado y lo entrega una vez (ver
+// lib/vinculosNube.js y docs/F2_IMPRESION_LOCAL.md §12.1). Mismo token, misma
+// vida de 90 dias; la ref (16 hex) identifica al equipo para reemplazar o
+// revocar (quitarRef). Nunca da token tecnico.
+// [LP-F2-M6] «Emparejar técnico» (seccion Tecnico de la ventana local): PIN con
+// la marca tecnico -> token tecnico de 8 h que NO se renueva; solo ese token
+// abre /v1/tecnico/* (pantalla tecnica del ERP).
 // ============================================================
 'use strict';
 const fs = require('fs');
@@ -51,6 +60,10 @@ const HORA_MS = 3600000, DIA_MS = 24 * HORA_MS, SEMANA_MS = 7 * DIA_MS;
 // [QA MEDIO-1] Topes del contador acumulado (entre PINs, persistido).
 const FALLOS_HORA = 100, FALLOS_DIA = 200, FALLOS_SEMANA = 500;
 const VIDA_TOKEN_MS = 90 * 86400000;
+// [LP-F2-M6] Token TECNICO (PIN de «Emparejar técnico»): 8 h y NO se renueva con el uso.
+const VIDA_TECNICO_MS = 8 * HORA_MS;
+// [LP-F2-M1] ref de un equipo vinculado por la nube: 16 hex (sha256 de empresa:device, la calcula la nube).
+const REF_NUBE = /^[0-9a-f]{16}$/;
 const MAX_EQUIPOS = 50;
 
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
@@ -104,9 +117,11 @@ class Emparejador {
     if (this.equipos.length !== antes) this.guardar();
   }
 
-  nuevoPin() {
+  // [LP-F2-M6] tecnico = el PIN salio de «Emparejar técnico» (seccion Tecnico de la ventana local):
+  // el equipo que lo use recibe un token tecnico (8 h). Un PIN normal nunca da token tecnico.
+  nuevoPin(tecnico) {
     const valor = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
-    this.pin = { valor, expira: this.ahora() + PIN_MS, fallos: 0 };
+    this.pin = { valor, expira: this.ahora() + PIN_MS, fallos: 0, tecnico: tecnico === true };
     this.pinVencido = false;
     return this.pin;
   }
@@ -143,14 +158,15 @@ class Emparejador {
 
   // Boton «Emparejar equipo» de la ventana local: PIN nuevo por 3 min (reemplaza al anterior: uno a la vez).
   // Con el emparejamiento bloqueado se niega: solo «Otro PIN» (pedirOtroPin) lo levanta, a proposito.
-  pedirPin() {
+  pedirPin(op) {
+    const tecnico = !!(op && op.tecnico === true);
     const b = this.estadoBloqueo();
     if (b.bloqueado) {
       return { ok: false, error: 'PIN_BLOQUEADO', esperaS: b.esperaS, acumulado: b.acumulado,
         mensaje: b.acumulado ? 'Alguien intentó muchos PIN. Emparejamiento bloqueado: toca «Otro PIN» si eres tú.'
           : 'Hubo demasiados intentos con PIN errado desde la red. Emparejar está bloqueado: toca «Otro PIN».' };
     }
-    return { ok: true, pin: this.nuevoPin() };
+    return { ok: true, pin: this.nuevoPin(tecnico) };
   }
 
   // Boton «Otro PIN» de la ventana local (127.0.0.1). Durante el bloqueo de 10 min se niega.
@@ -219,8 +235,16 @@ class Emparejador {
       return { ok: false, error: 'PIN_INVALIDO', mensaje: 'PIN incorrecto. Revisa el que muestra LevoPrint.' };
     }
     this.porIp.delete(ip);
+    const tecnico = vigente.tecnico === true;
     this.pin = null;                                  // un solo uso: el proximo equipo pide otro con «Emparejar equipo»
     this.pinVencido = false;
+    const r = this.crearEquipo({ nombre, ip, origen: 'pin', tecnico });
+    return { ok: true, token: r.token, vence: r.vence, equipo: r.equipo, tecnico: tecnico || undefined };
+  }
+
+  // Alta de un equipo (PIN o nube). Devuelve el token UNA vez: en disco solo queda su sha256.
+  crearEquipo(o) {
+    const ahora = this.ahora();
     if (this.equipos.length >= MAX_EQUIPOS) {
       // Se libera el que lleva mas tiempo sin usarse.
       this.equipos.sort((a, b) => (a.visto || 0) - (b.visto || 0)).shift();
@@ -228,12 +252,35 @@ class Emparejador {
     const token = crypto.randomBytes(32).toString('base64url');
     const equipo = {
       id: crypto.randomBytes(6).toString('hex'),
-      nombre: String(nombre || 'Equipo').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 40) || 'Equipo',
-      hash: sha(token), creado: ahora, visto: ahora, vence: ahora + VIDA_TOKEN_MS, ip: String(ip || ''),
+      nombre: String(o.nombre || 'Equipo').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 40) || 'Equipo',
+      hash: sha(token), creado: ahora, visto: ahora,
+      vence: ahora + (o.tecnico ? VIDA_TECNICO_MS : VIDA_TOKEN_MS), ip: String(o.ip || ''),
+      origen: o.origen === 'nube' ? 'nube' : 'pin',
     };
+    if (o.tecnico) equipo.tecnico = true;
+    if (o.ref) equipo.ref = o.ref;
     this.equipos.push(equipo);
     this.guardar();
-    return { ok: true, token, vence: new Date(equipo.vence).toISOString(), equipo: { id: equipo.id, nombre: equipo.nombre } };
+    return { token, vence: new Date(equipo.vence).toISOString(), equipo: { id: equipo.id, nombre: equipo.nombre } };
+  }
+
+  // [LP-F2-M1] Equipo aprobado en la app (sesion viva de un rol que imprime) que pidio su vinculo por la nube.
+  // Mismo token que el del PIN (32 bytes, sha256 en disco, 90 dias sin uso). Una ref = un equipo: si el
+  // navegador pide otra vez (perdio la llave, otro navegador del mismo equipo), el token anterior DEJA de servir.
+  // Nunca da token tecnico. null si la ref no tiene la forma de la nube.
+  agregarNube(ref, nombre) {
+    if (typeof ref !== 'string' || !REF_NUBE.test(ref)) return null;
+    this.equipos = this.equipos.filter((e) => !(e.origen === 'nube' && e.ref === ref));
+    return this.crearEquipo({ nombre, origen: 'nube', ref });
+  }
+
+  // [LP-F2-M1] El dueño revocó el vinculo en la app: se quita el equipo de esa ref (si sigue aqui).
+  quitarRef(ref) {
+    if (typeof ref !== 'string' || !REF_NUBE.test(ref)) return false;
+    const antes = this.equipos.length;
+    this.equipos = this.equipos.filter((e) => !(e.origen === 'nube' && e.ref === ref));
+    if (this.equipos.length !== antes) this.guardar();
+    return this.equipos.length !== antes;
   }
 
   validar(token) {
@@ -244,7 +291,8 @@ class Emparejador {
       if (crypto.timingSafeEqual(h, Buffer.from(e.hash))) {
         if (!(e.vence > ahora)) { this.purgarVencidos(); return null; }
         // Uso = renovacion (se guarda como mucho una vez por hora).
-        if (ahora - (e.visto || 0) > 3600000) { e.visto = ahora; e.vence = ahora + VIDA_TOKEN_MS; this.guardar(); }
+        // [LP-F2-M6] El token tecnico NO se renueva: muere a las 8 h aunque se use.
+        if (ahora - (e.visto || 0) > 3600000) { e.visto = ahora; if (!e.tecnico) e.vence = ahora + VIDA_TOKEN_MS; this.guardar(); }
         return e;
       }
     }
@@ -259,8 +307,9 @@ class Emparejador {
   }
 
   lista() {
-    return this.equipos.map((e) => ({ id: e.id, nombre: e.nombre, creado: e.creado, visto: e.visto, vence: e.vence, ip: e.ip }));
+    return this.equipos.map((e) => ({ id: e.id, nombre: e.nombre, creado: e.creado, visto: e.visto, vence: e.vence, ip: e.ip,
+      origen: e.origen === 'nube' ? 'nube' : 'pin', tecnico: e.tecnico === true }));
   }
 }
 
-module.exports = { Emparejador, sha, VIDA_TOKEN_MS, PIN_MS, FALLOS_POR_PIN, BLOQUEO_PIN_MS, FALLOS_HORA, FALLOS_DIA, FALLOS_SEMANA };
+module.exports = { Emparejador, sha, VIDA_TOKEN_MS, VIDA_TECNICO_MS, REF_NUBE, PIN_MS, FALLOS_POR_PIN, BLOQUEO_PIN_MS, FALLOS_HORA, FALLOS_DIA, FALLOS_SEMANA };

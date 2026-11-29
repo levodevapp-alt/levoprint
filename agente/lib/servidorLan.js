@@ -21,6 +21,10 @@
 //                          { ok:false, error, estado:'DUDOSO'?, dudoso? }
 //   POST /v1/prueba     { estacion } -> { ok }
 //   GET  /v1/diario     -> { ok, recientes:[{jobId,estacion,estado,origen,ts}] }
+//   [LP-F2-M6] /v1/tecnico/{estado (GET), buscar, prueba, identificar, cambiar_ip, quitar_equipo}
+//     solo con token TECNICO (PIN de «Emparejar técnico», vence a las 8 h); otro token -> 403
+//     SOLO_TECNICO. Un token tecnico no puede /v1/imprimir (403 TOKEN_TECNICO).
+//     Contrato: docs/F2_IMPRESION_LOCAL.md §12.4.
 //
 // Seguridad:
 //   · solo IP de origen privada (10/8, 172.16/12, 192.168/16) o loopback
@@ -208,7 +212,19 @@ function crearServidorLan(op) {
         const r = await m.prueba(await leerCuerpo(req), ctx);
         return responder(req, res, r.status || (r.ok ? 200 : 502), Object.assign({}, r, { status: undefined }));
       }
+      // [LP-F2-M6] Rutas técnicas (pantalla Técnico del ERP): solo con token técnico
+      // (PIN de «Emparejar técnico», 8 h). Un token técnico no imprime papeles del negocio.
+      if (url.startsWith('/v1/tecnico/')) {
+        if (!equipo.tecnico) return responder(req, res, 403, { ok: false, error: 'SOLO_TECNICO', mensaje: 'Esta herramienta pide un emparejamiento técnico.' });
+        const nombre = url.slice('/v1/tecnico/'.length);
+        const fn = m.tecnico && Object.prototype.hasOwnProperty.call(m.tecnico, nombre) ? m.tecnico[nombre] : null;
+        const metodo = nombre === 'estado' ? 'GET' : 'POST';
+        if (!fn || req.method !== metodo) return responder(req, res, 404, { ok: false, error: 'NO_ENCONTRADO' });
+        const r = await fn(metodo === 'POST' ? await leerCuerpo(req) : {}, ctx);
+        return responder(req, res, r.status || (r.ok ? 200 : 400), Object.assign({}, r, { status: undefined }));
+      }
       if (req.method === 'POST' && url === '/v1/imprimir') {
+        if (equipo.tecnico) return responder(req, res, 403, { ok: false, error: 'TOKEN_TECNICO', mensaje: 'El emparejamiento técnico no imprime papeles del negocio.' });
         const r = await m.imprimir(await leerCuerpo(req), ctx);
         return responder(req, res, r.status || (r.ok ? 200 : 502), Object.assign({}, r, { status: undefined }));
       }

@@ -39,6 +39,9 @@ function nuevoEstado(apps) {
       //            'nada' (ok sin registrar ni rechazar: prueba el tope de envíos), 'error' (ok:false)
       lanRechazar: new Set(a.lanRechazar || []),
       lanModo: a.lanModo || 'det',
+      vinculosPend: a.vinculosPend || null,      // [LP-F2-M1]
+      vinculosRevocados: a.vinculosRevocados || [],
+      vinculosEntregas: [],
     };
   }
   return est;
@@ -100,6 +103,16 @@ function crearMock(opts) {
         r.rechazados_det = rech.map((x) => ({ clave: x.clave, estacion: x.estacion, motivo: 'ESTACION_AJENA' }));
       }
       return [200, r];
+    }
+    // [LP-F2-M1] Vincular sin PIN: a.vinculosPend = [{id, ref, nombre, clave_pub}] (se entregan una vez);
+    // a.vinculosRevocados = [ref]; las entregas recibidas quedan en a.vinculosEntregas. Sin vinculosPend = 404.
+    if (fn === 'agente_vinculos') {
+      if (a.ausente || !a.vinculosPend) return [404, ausente(pfx + '_' + fn)];
+      if (Array.isArray(p.entregas)) {
+        for (const x of p.entregas) { a.vinculosEntregas.push(x); a.vinculosPend = a.vinculosPend.filter((y) => y.id !== x.id); }
+        return [200, { ok: true, pendientes: [], revocados: [] }];
+      }
+      return [200, { ok: true, pendientes: a.vinculosPend.slice(0, 10), revocados: a.vinculosRevocados.slice() }];
     }
     if (fn === 'agente_estacion_elegir') {
       if (a.ausente) return [404, ausente(pfx + '_' + fn)];

@@ -476,6 +476,7 @@ async function pruebaAgente() {
           e2: { transporte: 'red', ip: '127.0.0.1', puerto: cerrado },
           e3: { transporte: 'usb', usbId: 'POS-58 de la barra', equipo: DEV_OTRO },
         },
+        vinculosPend: [],   // [LP-F2-M1] KOMO con lp_vinculo (KIPU sin él: 404)
       },
       kipu: { sinLan: true, devices: [DEV_KIPU], estaciones: [{ id: 'k1', nombre: 'Caja' }] },
     },
@@ -607,6 +608,47 @@ async function pruebaAgente() {
     const kipuLan = mock.llamadas.filter((l) => l.prefijo === 'kipu' && l.fn === 'agente_lan').length;
     ok(kipuLan === 1, 'KIPU sin el módulo (404): una llamada y pausa de 10 min', kipuLan);
     ok(fs.existsSync(path.join(datos, 'levoprint-estaciones.json')) && !fs.readFileSync(path.join(datos, 'levoprint-estaciones.json'), 'utf8').includes(DEV_KOMO), 'las rutas quedan en disco (sin el token del equipo)');
+
+    // [LP-F2-M1] Vincular sin PIN: la nube trae un pendiente con la llave del navegador; el agente
+    // entrega el token cifrado y el navegador (WebCrypto) lo descifra y ya imprime por la LAN.
+    {
+      const subtle = require('crypto').webcrypto.subtle;
+      const par = await subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, false, ['encrypt', 'decrypt']);
+      const spki = Buffer.from(await subtle.exportKey('spki', par.publicKey)).toString('base64');
+      const idV = '9b2f6a40-1c3d-4e5f-8a7b-0c1d2e3f4a5b';
+      mock.estado.komo.vinculosPend = [{ id: idV, ref: 'abcdef0123456789', nombre: 'Mozo Auto', clave_pub: spki }];
+      const ent = await hasta(() => mock.estado.komo.vinculosEntregas.find((x) => x.id === idV), 10000);
+      ok(!!ent && !!ent.cifrado && !!ent.vence, '[LP-F2-M1] el agente entrega el token cifrado del pendiente', ent && { id: ent.id, error: ent.error });
+      let tokAuto = '';
+      try { tokAuto = Buffer.from(await subtle.decrypt({ name: 'RSA-OAEP' }, par.privateKey, Buffer.from(ent.cifrado, 'base64'))).toString('utf8'); } catch (_) { tokAuto = ''; }
+      r = await pedir(L, '/v1/estado', { headers: HL, token: tokAuto });
+      ok(!!tokAuto && r.status === 200 && r.json.ok, '[LP-F2-M1] con el token descifrado el equipo entra al :9120 sin PIN', r.status);
+      ok(!A.log.join('').includes(tokAuto) && !A.log.join('').includes(ent.cifrado.slice(0, 40)), '[LP-F2-M1] ni el token ni el cifrado van al log');
+      const eqs = (await pedir(W, '/estado', { headers: HW })).json.lan.equipos;
+      ok(eqs.some((q) => q.nombre === 'Mozo Auto' && q.origen === 'nube'), '[LP-F2-M1] la ventana lo lista como vinculado desde la app', eqs);
+      mock.estado.komo.vinculosRevocados = ['abcdef0123456789'];
+      ok(!!(await hasta(async () => (await pedir(L, '/v1/estado', { headers: HL, token: tokAuto })).status === 401, 10000)), '[LP-F2-M1] revocado por el dueño: el token deja de servir en el siguiente latido');
+      mock.estado.komo.vinculosRevocados = [];
+    }
+    // [LP-F2-M6] Sección Técnico: estado por la ventana; PIN técnico → token técnico → /v1/tecnico/estado.
+    {
+      r = await pedir(W, '/tecnico/estado', { headers: HW });
+      ok(r.status === 200 && r.json.ok && r.json.plataforma === 'exe' && r.json.estaciones.some((s) => s.id === 'e1'), '[LP-F2-M6] la ventana local da el estado técnico (rutas por estación)', r.json);
+      r = await pedir(W, '/lan/pin', { headers: HW, body: { tecnico: true } });
+      ok(r.json && r.json.lan.pinTecnico === true && /^\d{6}$/.test(r.json.lan.pin || ''), '[LP-F2-M6] «Emparejar técnico» genera un PIN técnico', r.json && r.json.lan);
+      const rt = await pedir(L, '/v1/emparejar', { headers: HL, body: { pin: r.json.lan.pin, nombre: 'ERP técnico' } });
+      ok(rt.status === 200 && rt.json.tecnico === true, '[LP-F2-M6] el token sale técnico', rt.json && { tecnico: rt.json.tecnico });
+      r = await pedir(L, '/v1/tecnico/estado', { headers: HL, token: rt.json.token });
+      ok(r.status === 200 && r.json.ok && Array.isArray(r.json.equipos), '[LP-F2-M6] /v1/tecnico/estado con token técnico', r.status);
+      r = await pedir(L, '/v1/tecnico/estado', { headers: HL, token });
+      ok(r.status === 403 && r.json.error === 'SOLO_TECNICO', '[LP-F2-M6] el token del mozo no entra a lo técnico', r.status);
+      r = await pedir(L, '/v1/tecnico/prueba', { headers: HL, token: rt.json.token, body: { ref: '8.8.8.8:9100' } });
+      ok(r.status === 400 && r.json.error === 'DESTINO_INVALIDO', '[LP-F2-M6] prueba técnica solo a la red del local', r.json);
+      // Se quita el equipo técnico (el resto de la prueba cuenta un solo equipo emparejado).
+      const eqT = (await pedir(W, '/estado', { headers: HW })).json.lan.equipos.find((q) => q.tecnico);
+      r = await pedir(W, '/lan/quitar', { headers: HW, body: { id: eqT && eqT.id } });
+      ok(r.status === 200, '[LP-F2-M6] el equipo técnico se quita desde la ventana');
+    }
 
     // Apagar con red: el latido avisa lan:{ips:[],puerto:null} para que la nube borre la IP.
     const nLan = mock.estado.komo.lan.length;
