@@ -62,6 +62,11 @@ const FALLOS_HORA = 100, FALLOS_DIA = 200, FALLOS_SEMANA = 500;
 const VIDA_TOKEN_MS = 90 * 86400000;
 // [LP-F2-M6] Token TECNICO (PIN de «Emparejar técnico»): 8 h y NO se renueva con el uso.
 const VIDA_TECNICO_MS = 8 * HORA_MS;
+// [LP-F2-M1 · QA MEDIO-2] Token que llega por la NUBE (sin PIN): 24 h y NO se renueva con el uso. El front lo vuelve
+// a pedir solo antes de que venza. El del PIN conserva sus 90 dias renovables.
+const VIDA_NUBE_MS = 24 * HORA_MS;
+// [QA BAJO-2] Al llenarse (MAX_EQUIPOS) no se expulsa un tecnico vigente ni un equipo usado en las ultimas 24 h.
+const USO_RECIENTE_MS = 24 * HORA_MS;
 // [LP-F2-M1] ref de un equipo vinculado por la nube: 16 hex (sha256 de empresa:device, la calcula la nube).
 const REF_NUBE = /^[0-9a-f]{16}$/;
 const MAX_EQUIPOS = 50;
@@ -239,22 +244,28 @@ class Emparejador {
     this.pin = null;                                  // un solo uso: el proximo equipo pide otro con «Emparejar equipo»
     this.pinVencido = false;
     const r = this.crearEquipo({ nombre, ip, origen: 'pin', tecnico });
+    if (!r) return { ok: false, error: 'DEMASIADOS_EQUIPOS', mensaje: 'LevoPrint ya tiene el máximo de equipos en uso. Quita uno que no se use en la ventana de la PC.' };
     return { ok: true, token: r.token, vence: r.vence, equipo: r.equipo, tecnico: tecnico || undefined };
   }
 
   // Alta de un equipo (PIN o nube). Devuelve el token UNA vez: en disco solo queda su sha256.
+  // null si esta lleno y no hay a quien liberar (QA BAJO-2).
   crearEquipo(o) {
     const ahora = this.ahora();
     if (this.equipos.length >= MAX_EQUIPOS) {
-      // Se libera el que lleva mas tiempo sin usarse.
-      this.equipos.sort((a, b) => (a.visto || 0) - (b.visto || 0)).shift();
+      // Se libera el que lleva mas tiempo sin usarse, nunca un tecnico vigente ni uno usado en las ultimas 24 h.
+      const libres = this.equipos
+        .filter((e) => !(e.tecnico && e.vence > ahora) && !(ahora - (e.visto || 0) < USO_RECIENTE_MS))
+        .sort((a, b) => (a.visto || 0) - (b.visto || 0));
+      if (!libres.length) return null;
+      this.equipos = this.equipos.filter((e) => e !== libres[0]);
     }
     const token = crypto.randomBytes(32).toString('base64url');
     const equipo = {
       id: crypto.randomBytes(6).toString('hex'),
       nombre: String(o.nombre || 'Equipo').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 40) || 'Equipo',
       hash: sha(token), creado: ahora, visto: ahora,
-      vence: ahora + (o.tecnico ? VIDA_TECNICO_MS : VIDA_TOKEN_MS), ip: String(o.ip || ''),
+      vence: ahora + (o.tecnico ? VIDA_TECNICO_MS : o.origen === 'nube' ? VIDA_NUBE_MS : VIDA_TOKEN_MS), ip: String(o.ip || ''),
       origen: o.origen === 'nube' ? 'nube' : 'pin',
     };
     if (o.tecnico) equipo.tecnico = true;
@@ -292,7 +303,8 @@ class Emparejador {
         if (!(e.vence > ahora)) { this.purgarVencidos(); return null; }
         // Uso = renovacion (se guarda como mucho una vez por hora).
         // [LP-F2-M6] El token tecnico NO se renueva: muere a las 8 h aunque se use.
-        if (ahora - (e.visto || 0) > 3600000) { e.visto = ahora; if (!e.tecnico) e.vence = ahora + VIDA_TOKEN_MS; this.guardar(); }
+        // [QA MEDIO-2] El de la nube tampoco: 24 h fijas.
+        if (ahora - (e.visto || 0) > 3600000) { e.visto = ahora; if (!e.tecnico && e.origen !== 'nube') e.vence = ahora + VIDA_TOKEN_MS; this.guardar(); }
         return e;
       }
     }
@@ -312,4 +324,4 @@ class Emparejador {
   }
 }
 
-module.exports = { Emparejador, sha, VIDA_TOKEN_MS, VIDA_TECNICO_MS, REF_NUBE, PIN_MS, FALLOS_POR_PIN, BLOQUEO_PIN_MS, FALLOS_HORA, FALLOS_DIA, FALLOS_SEMANA };
+module.exports = { Emparejador, sha, VIDA_TOKEN_MS, VIDA_TECNICO_MS, VIDA_NUBE_MS, MAX_EQUIPOS, REF_NUBE, PIN_MS, FALLOS_POR_PIN, BLOQUEO_PIN_MS, FALLOS_HORA, FALLOS_DIA, FALLOS_SEMANA };

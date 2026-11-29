@@ -427,7 +427,11 @@ object Lan {
       metodo == "POST" && ruta == "cambiar_ip" -> deJson(Tecnico.cambiarIp(b, Red.interfaces(c), huellasI))
       metodo == "POST" && ruta == "quitar_equipo" -> {
         val id = b.opt("id") as? String
-        if (id != null && emparejadorI.quitar(id)) RespLan(200, JSONObject().put("ok", true))
+        // [QA BAJO-3] Igual que el .exe: un equipo de la caja o del mozo solo se quita con {confirmar:true}.
+        val objetivo = emparejadorI.lista().firstOrNull { it.id == id }
+        if (objetivo != null && !objetivo.tecnico && !b.optBoolean("confirmar")) {
+          err(409, "CONFIRMAR", "Ese equipo es de la caja o de un mozo: confirma para quitarlo.")
+        } else if (id != null && emparejadorI.quitar(id)) RespLan(200, JSONObject().put("ok", true))
         else err(404, "NO_EXISTE", "Ese equipo ya no está emparejado.")
       }
       else -> null

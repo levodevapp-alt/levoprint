@@ -87,7 +87,10 @@ class VinculosNube(private val prefijo: String, private val emparejador: Emparej
       if (ref == null || !REF.matches(ref)) continue      // ref mal formada: se deja vencer en la nube
       try {
         CifradoToken.llave(p.optString("clave_pub"))       // primero la llave: si no sirve, no se crea equipo
-        val (token, vence) = emparejador.crearDeNube(prefijo, ref, p.optString("nombre", "Equipo"))
+        // [QA BAJO-2] LevoPrint lleno sin nadie a quien liberar: se rechaza con motivo.
+        val alta = emparejador.crearDeNube(prefijo, ref, p.optString("nombre", "Equipo"))
+        if (alta == null) { out.add(JSONObject().put("id", id).put("error", "DEMASIADOS_EQUIPOS")); continue }
+        val (token, vence) = alta
         val cifrado = CifradoToken.cifrar(p.optString("clave_pub"), token)
         out.add(JSONObject().put("id", id).put("cifrado", cifrado).put("vence", EmparejadorLan.iso(vence)))
         cuenta[0]++

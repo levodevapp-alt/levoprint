@@ -160,9 +160,11 @@ class EmparejarLanTest {
     val r = Reloj()
     val f = File(tmp(), "eq.json")
     val e = EmparejadorLan(f, r::ahora)
-    val (a, _) = e.crearDeNube("komo", "0123456789abcdef", "Mozo")
-    val (b, _) = e.crearDeNube("komo", "0123456789abcdef", "Mozo")
-    val (c, _) = e.crearDeNube("kipu", "0123456789abcdef", "Caja")
+    val (a, _) = e.crearDeNube("komo", "0123456789abcdef", "Mozo")!!
+    val (b, vb) = e.crearDeNube("komo", "0123456789abcdef", "Mozo")!!
+    val (c, _) = e.crearDeNube("kipu", "0123456789abcdef", "Caja")!!
+    // [QA MEDIO-2] el de la nube vence a las 24 h
+    assertEquals(r.ahora() + EmparejadorLan.VIDA_NUBE_MS, vb)
     assertNull(e.validar(a))
     assertEquals("nube", e.validar(b)!!.origen)
     assertNotNull(e.validar(c))

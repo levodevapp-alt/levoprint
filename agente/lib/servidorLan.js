@@ -23,7 +23,10 @@
 //   GET  /v1/diario     -> { ok, recientes:[{jobId,estacion,estado,origen,ts}] }
 //   [LP-F2-M6] /v1/tecnico/{estado (GET), buscar, prueba, identificar, cambiar_ip, quitar_equipo}
 //     solo con token TECNICO (PIN de «Emparejar técnico», vence a las 8 h); otro token -> 403
-//     SOLO_TECNICO. Un token tecnico no puede /v1/imprimir (403 TOKEN_TECNICO).
+//     SOLO_TECNICO. Un token tecnico SOLO abre /v1/tecnico/* (QA BAJO-3: /v1/estado, /v1/diario, /v1/prueba e
+//     /v1/imprimir -> 403 TOKEN_TECNICO).
+//   [QA MEDIO-2] Un token que llego por la nube (origen 'nube') exige Origin (la app en un navegador siempre lo
+//     manda): sin Origin -> 403 ORIGEN_REQUERIDO.
 //     Contrato: docs/F2_IMPRESION_LOCAL.md §12.4.
 //
 // Seguridad:
@@ -205,6 +208,12 @@ function crearServidorLan(op) {
       const equipo = emparejador.validar(tokenDe(req));
       if (!equipo) return responder(req, res, 401, { ok: false, error: 'NO_EMPAREJADO', mensaje: 'Este equipo no está emparejado con LevoPrint (o su permiso venció).' });
       const ctx = { equipo, ip };
+      // [QA MEDIO-2] Token que llegó por la NUBE: solo lo usa la app en un navegador, que SIEMPRE manda Origin en un
+      // pedido entre sitios (https://*.levodev.app → http://<ip>:9120). Sin Origin = no es la app (un programa que
+      // copió el token): 403. El de Origin ajeno ya se cortó arriba.
+      if (equipo.origen === 'nube' && origin === undefined) return responder(req, res, 403, { ok: false, error: 'ORIGEN_REQUERIDO' });
+      // [QA BAJO-3] El token técnico solo abre /v1/tecnico/* (y /v1/hola, que no pide token).
+      if (equipo.tecnico && !url.startsWith('/v1/tecnico/')) return responder(req, res, 403, { ok: false, error: 'TOKEN_TECNICO', mensaje: 'El emparejamiento técnico solo abre las herramientas técnicas.' });
 
       if (req.method === 'GET' && url === '/v1/estado') return responder(req, res, 200, await m.estado(ctx));
       if (req.method === 'GET' && url === '/v1/diario') return responder(req, res, 200, await m.diario(ctx));

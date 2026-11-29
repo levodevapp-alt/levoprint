@@ -644,6 +644,13 @@ async function pruebaAgente() {
       ok(r.status === 403 && r.json.error === 'SOLO_TECNICO', '[LP-F2-M6] el token del mozo no entra a lo técnico', r.status);
       r = await pedir(L, '/v1/tecnico/prueba', { headers: HL, token: rt.json.token, body: { ref: '8.8.8.8:9100' } });
       ok(r.status === 400 && r.json.error === 'DESTINO_INVALIDO', '[LP-F2-M6] prueba técnica solo a la red del local', r.json);
+      // [QA BAJO-3] quitar_equipo del técnico: un equipo de caja/mozo pide confirmar:true.
+      const eqM = (await pedir(W, '/estado', { headers: HW })).json.lan.equipos.find((q) => !q.tecnico);
+      r = await pedir(L, '/v1/tecnico/quitar_equipo', { headers: HL, token: rt.json.token, body: { id: eqM && eqM.id } });
+      ok(r.status === 409 && r.json.error === 'CONFIRMAR', '[QA BAJO-3] el técnico no quita un equipo de la caja sin confirmar', r.json);
+      ok((await pedir(L, '/v1/estado', { headers: HL, token })).status === 200, '[QA BAJO-3] el equipo del mozo sigue emparejado');
+      r = await pedir(L, '/v1/estado', { headers: HL, token: rt.json.token });
+      ok(r.status === 403 && r.json.error === 'TOKEN_TECNICO', '[QA BAJO-3] el token técnico no abre /v1/estado', r.status);
       // Se quita el equipo técnico (el resto de la prueba cuenta un solo equipo emparejado).
       const eqT = (await pedir(W, '/estado', { headers: HW })).json.lan.equipos.find((q) => q.tecnico);
       r = await pedir(W, '/lan/quitar', { headers: HW, body: { id: eqT && eqT.id } });

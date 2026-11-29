@@ -1827,6 +1827,13 @@ manejadoresLan.tecnico = {
   async quitar_equipo(b, ctx) {
     const id = String((b && b.id) || '');
     if (ctx && ctx.equipo && ctx.equipo.id === id) return { ok: false, status: 400, error: 'ES_ESTE_EQUIPO', mensaje: 'Para salir usa «Desconectar».' };
+    // [QA BAJO-3] Definido: el técnico quita sin más otro equipo TÉCNICO; un equipo de la caja o del mozo (PIN o nube)
+    // solo con {confirmar:true} (la pantalla del ERP lo pide con su modal). Así un toque suelto no deja a la caja sin
+    // imprimir sin internet.
+    const eq = emparejador && emparejador.lista().find((x) => x.id === id);
+    if (eq && !eq.tecnico && !(b && b.confirmar === true)) {
+      return { ok: false, status: 409, error: 'CONFIRMAR', mensaje: 'Ese equipo es de la caja o de un mozo: confirma para quitarlo.' };
+    }
     const ok = !!id && emparejador.quitar(id);
     return ok ? { ok: true } : { ok: false, status: 404, error: 'NO_EXISTE' };
   },

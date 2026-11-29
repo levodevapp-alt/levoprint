@@ -20,6 +20,7 @@
 // ============================================================
 'use strict';
 const crypto = require('crypto');
+const { REF_NUBE } = require('./emparejar');
 
 const MAX_PENDIENTES = 10;
 const MAX_REVOCADOS = 200;
@@ -69,8 +70,10 @@ async function cicloVinculos(op) {
     cuenta.pendientes++;
     // La llave se valida ANTES de crear el equipo: con una llave mala no queda un token huérfano.
     if (!llavePublica(p.clave_pub)) { entregas.push({ id: p.id, error: 'CLAVE_INVALIDA' }); cuenta.rechazados++; continue; }
+    if (typeof p.ref !== 'string' || !REF_NUBE.test(p.ref)) { entregas.push({ id: p.id, error: 'REF_INVALIDA' }); cuenta.rechazados++; continue; }
     const alta = emparejador.agregarNube(p.ref, p.nombre);
-    if (!alta) { entregas.push({ id: p.id, error: 'REF_INVALIDA' }); cuenta.rechazados++; continue; }
+    // [QA BAJO-2] LevoPrint lleno sin nadie a quien liberar: se rechaza con motivo (no se expulsa a nadie en uso).
+    if (!alta) { entregas.push({ id: p.id, error: 'DEMASIADOS_EQUIPOS' }); cuenta.rechazados++; continue; }
     const c = cifrarToken(p.clave_pub, alta.token);
     if (!c.ok) { emparejador.quitarRef(p.ref); entregas.push({ id: p.id, error: c.error }); cuenta.rechazados++; continue; }
     entregas.push({ id: p.id, cifrado: c.cifrado, vence: alta.vence });

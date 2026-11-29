@@ -220,6 +220,10 @@ class ServidorLocal(
       }
       val eq = emparejador.validar(tokenDe(p))
         ?: return json(p, 401, err("NO_EMPAREJADO", "Este equipo no está emparejado con LevoPrint (o su permiso venció)."))
+      // [QA MEDIO-2] El token que llegó por la nube solo lo usa la app en un navegador, que siempre manda Origin.
+      if (eq.origen == "nube" && origin == null) return json(p, 403, err("ORIGEN_REQUERIDO"))
+      // [QA BAJO-3] El token técnico solo abre /v1/tecnico/* (y /v1/hola, que no pide token).
+      if (eq.tecnico && !p.ruta.startsWith("/v1/tecnico/")) return json(p, 403, err("TOKEN_TECNICO", "El emparejamiento técnico solo abre las herramientas técnicas."))
 
       // [LP-F2-M6] Rutas del técnico: solo con un token técnico (Emparejar técnico, 8 h).
       if (p.ruta.startsWith("/v1/tecnico/")) {

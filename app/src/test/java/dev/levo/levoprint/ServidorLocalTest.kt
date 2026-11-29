@@ -155,6 +155,21 @@ class ServidorLocalTest {
     assertEquals(404, srv.atender(pedido("POST", "/v1/tecnico/otra", mapOf("authorization" to "Bearer $tec") + json(), "{}"), "192.168.1.9").codigo)
     assertEquals(415, srv.atender(pedido("POST", "/v1/tecnico/buscar", mapOf("authorization" to "Bearer $tec")), "192.168.1.9").codigo)
     assertEquals(401, srv.atender(pedido("GET", "/v1/tecnico/estado"), "192.168.1.9").codigo)
+    // [QA BAJO-3] el token técnico solo abre /v1/tecnico/*
+    val est = srv.atender(pedido("GET", "/v1/estado", mapOf("authorization" to "Bearer $tec")), "192.168.1.9")
+    assertEquals(403, est.codigo)
+    assertEquals("TOKEN_TECNICO", est.json!!.getString("error"))
+  }
+
+  // [QA MEDIO-2] El token que llegó por la nube exige Origin (la app en un navegador siempre lo manda).
+  @Test fun tokenDeLaNubeExigeOrigin() {
+    val (nube, _) = emp.crearDeNube("komo", "abababababababab", "Mozo nube")!!
+    val sin = srv.atender(pedido("GET", "/v1/estado", mapOf("authorization" to "Bearer $nube")), "192.168.1.9")
+    assertEquals(403, sin.codigo)
+    assertEquals("ORIGEN_REQUERIDO", sin.json!!.getString("error"))
+    val con = srv.atender(pedido("GET", "/v1/estado", mapOf("authorization" to "Bearer $nube", "origin" to "https://komo.levodev.app")), "192.168.1.9")
+    assertEquals(200, con.codigo)
+    assertEquals(200, srv.atender(pedido("GET", "/v1/estado", mapOf("authorization" to "Bearer ${token()}")), "192.168.1.9").codigo)
   }
 
   // Socket de verdad en 127.0.0.1: Connection: close, 413 sin leer el cuerpo y puerto ocupado -> el siguiente.

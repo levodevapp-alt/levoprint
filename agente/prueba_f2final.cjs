@@ -20,7 +20,7 @@ const path = require('path');
 const net = require('net');
 const http = require('http');
 const crypto = require('crypto');
-const { Emparejador, VIDA_TOKEN_MS, VIDA_TECNICO_MS } = require('./lib/emparejar');
+const { Emparejador, VIDA_TOKEN_MS, VIDA_TECNICO_MS, VIDA_NUBE_MS, MAX_EQUIPOS } = require('./lib/emparejar');
 const { cicloVinculos, cifrarToken, llavePublica } = require('./lib/vinculosNube');
 const { Huellas, leerTablaArp, normalizarMac } = require('./lib/huella');
 const tecnico = require('./lib/tecnico');
@@ -147,6 +147,30 @@ async function pruebaMovida() {
   ok(!fs.readFileSync(archivoEq, 'utf8').includes(n2.token), 'el token no está en el archivo');
   ok(em.quitarRef(ref) === true && em.validar(n2.token) === null, 'quitarRef (revocado por el dueño) lo deja fuera al toque');
   ok(em.quitarRef(ref) === false, 'quitarRef dos veces = nada');
+  // [QA MEDIO-2] El token de la nube vence a las 24 h y no se renueva con el uso.
+  const n3 = em.agregarNube('0f0f0f0f0f0f0f0f', 'Mozo 24h');
+  ok(Date.parse(n3.vence) === reloj + VIDA_NUBE_MS, 'token de la nube: vence a las 24 h', n3.vence);
+  reloj += 2 * 3600000; em.validar(n3.token);
+  ok(em.lista().find((x) => x.nombre === 'Mozo 24h').vence === 1_000_000_000_000 + VIDA_NUBE_MS, 'el de la nube NO se renueva con el uso');
+  reloj = 1_000_000_000_000 + VIDA_NUBE_MS + 1;
+  ok(em.validar(n3.token) === null, 'a las 24 h el token de la nube ya no sirve');
+  reloj = 1_000_000_000_000;
+  // [QA BAJO-2] Lleno: no se expulsa a un técnico vigente ni a uno usado en 24 h; si no hay a quién, se rechaza.
+  {
+    let rl = 5_000_000_000_000;
+    const emL = new Emparejador(path.join(tmp('lleno'), 'eq.json'), { ahora: () => rl });
+    for (let i = 0; i < MAX_EQUIPOS; i++) emL.crearEquipo({ nombre: 'E' + i, origen: 'pin' });
+    ok(emL.lista().length === MAX_EQUIPOS, 'lleno con ' + MAX_EQUIPOS);
+    ok(emL.crearEquipo({ nombre: 'Nuevo', origen: 'pin' }) === null && emL.agregarNube('1234123412341234', 'x') === null, 'todos usados en 24 h: el nuevo se rechaza');
+    const rp = emL.intentar(emL.pedirPin().pin.valor, 'Otro', '192.168.1.8');
+    ok(rp.ok === false && rp.error === 'DEMASIADOS_EQUIPOS', 'PIN con el LevoPrint lleno → DEMASIADOS_EQUIPOS', rp);
+    rl += 25 * 3600000;
+    // Pasadas 24 h: entra un técnico (libera al más viejo) y luego otro equipo; el técnico vigente nunca sale.
+    const tec = emL.intentar(emL.pedirPin({ tecnico: true }).pin.valor, 'Técnico', '192.168.1.9');
+    ok(tec.ok === true, 'pasadas 24 h sin uso, un equipo viejo deja lugar');
+    for (let i = 0; i < MAX_EQUIPOS; i++) emL.crearEquipo({ nombre: 'N' + i, origen: 'pin' });
+    ok(!!emL.validar(tec.token) && emL.lista().some((x) => x.tecnico), 'al llenarse otra vez, el técnico vigente no se expulsa');
+  }
 
   // ---------------------------------------------------------------- B) vinculos por la nube
   console.log('\n-- B) vincular sin PIN (cifrado de punta a punta) --');
@@ -315,6 +339,19 @@ async function pruebaMovida() {
   ok(r.status === 403 && r.json.error === 'ORIGEN_NO_PERMITIDO', 'otra página (Origin ajeno) no entra a las rutas técnicas');
   r = await pedir(B, '/v1/tecnico/estado', { headers: Object.assign({ Origin: 'https://ops.levodev.app' }, H), token: tokTec });
   ok(r.status === 200, 'el ERP (ops.levodev.app) sí entra');
+  // [QA BAJO-3] El token técnico solo abre /v1/tecnico/*.
+  for (const [m, ruta] of [['GET', '/v1/estado'], ['GET', '/v1/diario'], ['POST', '/v1/prueba']]) {
+    r = await pedir(B, ruta, { headers: H, token: tokTec, method: m, body: m === 'POST' ? {} : undefined });
+    ok(r.status === 403 && r.json.error === 'TOKEN_TECNICO', 'token técnico en ' + ruta + ' → 403 TOKEN_TECNICO', r.status);
+  }
+  // [QA MEDIO-2] El token que llegó por la nube exige Origin (la app en el navegador siempre lo manda).
+  const tokNube = emS.agregarNube('abababababababab', 'Mozo nube').token;
+  r = await pedir(B, '/v1/estado', { headers: H, token: tokNube });
+  ok(r.status === 403 && r.json.error === 'ORIGEN_REQUERIDO', 'token de la nube sin Origin → 403 ORIGEN_REQUERIDO', r.status);
+  r = await pedir(B, '/v1/estado', { headers: Object.assign({ Origin: 'https://komo.levodev.app' }, H), token: tokNube });
+  ok(r.status === 200, 'token de la nube desde la app (Origin *.levodev.app) entra');
+  r = await pedir(B, '/v1/estado', { headers: H, token: tokNormal });
+  ok(r.status === 200, 'el token del PIN sigue sin exigir Origin (compatibilidad con LP-O02)');
   servidor.close();
 
   // ---------------------------------------------------------------- F) agente completo: la impresora cambió de IP

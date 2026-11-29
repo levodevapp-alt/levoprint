@@ -77,6 +77,8 @@ class EmparejadorLan(private val archivo: File, private val ahora: () -> Long = 
     const val FALLOS_SEMANA = 500
     const val VIDA_TOKEN_MS = 90 * DIA_MS
     const val VIDA_TECNICO_MS = 8 * HORA_MS     // [LP-F2-M6] token técnico: 8 h, no se renueva
+    const val VIDA_NUBE_MS = 24 * HORA_MS       // [QA MEDIO-2] token de la nube: 24 h, no se renueva
+    const val USO_RECIENTE_MS = 24 * HORA_MS    // [QA BAJO-2] no se expulsa a quien se usó en las últimas 24 h
     const val MAX_EQUIPOS = 50
     private val azar = SecureRandom()
 
@@ -242,7 +244,8 @@ class EmparejadorLan(private val archivo: File, private val ahora: () -> Long = 
     porIp.remove(ip)
     pin = null                                  // un solo uso
     pinVencido = false
-    liberarLugar()
+    if (!liberarLugar()) return JSONObject().put("ok", false).put("error", "DEMASIADOS_EQUIPOS")
+      .put("mensaje", "LevoPrint ya tiene el máximo de equipos en uso. Quita uno que no se use en esta pantalla.")
     val token = tokenNuevo()
     val vida = if (vigente.tecnico) VIDA_TECNICO_MS else VIDA_TOKEN_MS
     val eq = EquipoLan(idNuevo(), limpiarNombre(nombre), sha(token), t, t, t + vida, ip, "pin", vigente.tecnico)
@@ -253,18 +256,26 @@ class EmparejadorLan(private val archivo: File, private val ahora: () -> Long = 
       .put("equipo", JSONObject().put("id", eq.id).put("nombre", eq.nombre)).also { if (eq.tecnico) it.put("tecnico", true) }
   }
 
-  // Con 50 equipos se libera el que lleva más tiempo sin usarse.
-  private fun liberarLugar() {
-    while (equipos.size >= MAX_EQUIPOS) equipos.remove(equipos.minByOrNull { it.visto } ?: break)
+  // Con 50 equipos se libera el que lleva más tiempo sin usarse, nunca un técnico vigente ni uno usado en las últimas
+  // 24 h (QA BAJO-2). false = no hay a quién liberar (el nuevo se rechaza con motivo).
+  private fun liberarLugar(): Boolean {
+    val t = ahora()
+    while (equipos.size >= MAX_EQUIPOS) {
+      val libre = equipos.filter { !(it.tecnico && it.vence > t) && t - it.visto >= USO_RECIENTE_MS }.minByOrNull { it.visto }
+        ?: return false
+      equipos.remove(libre)
+    }
+    return true
   }
 
-  // [LP-F2-M1] Equipo de la nube para (app, ref): crea o REEMPLAZA (misma ref). Devuelve (token, vence).
-  @Synchronized fun crearDeNube(app: String, ref: String, nombre: String?): Pair<String, Long> {
+  // [LP-F2-M1] Equipo de la nube para (app, ref): crea o REEMPLAZA (misma ref). Devuelve (token, vence) o null si
+  // está lleno. [QA MEDIO-2] Vence a las 24 h y no se renueva con el uso.
+  @Synchronized fun crearDeNube(app: String, ref: String, nombre: String?): Pair<String, Long>? {
     val t = ahora()
     equipos.removeAll { it.origen == "nube" && it.ref == ref && it.app == app }
-    liberarLugar()
+    if (!liberarLugar()) return null
     val token = tokenNuevo()
-    val eq = EquipoLan(idNuevo(), limpiarNombre(nombre), sha(token), t, t, t + VIDA_TOKEN_MS, "", "nube", false, ref, app)
+    val eq = EquipoLan(idNuevo(), limpiarNombre(nombre), sha(token), t, t, t + VIDA_NUBE_MS, "", "nube", false, ref, app)
     equipos.add(eq)
     guardar()
     return token to eq.vence
@@ -285,8 +296,10 @@ class EmparejadorLan(private val archivo: File, private val ahora: () -> Long = 
       if (MessageDigest.isEqual(h, e.hash.toByteArray(Charsets.US_ASCII))) {
         if (!(e.vence > t)) { purgarVencidos(); return null }
         // Uso = renovación (como mucho una vez por hora). [LP-F2-M6] El técnico NO se renueva.
-        if (!e.tecnico && t - e.visto > HORA_MS) { e.visto = t; e.vence = t + VIDA_TOKEN_MS; guardar() }
-        else if (e.tecnico && t - e.visto > HORA_MS) { e.visto = t; guardar() }
+        // [QA MEDIO-2] El de la nube tampoco se renueva (24 h fijas).
+        val fijo = e.tecnico || e.origen == "nube"
+        if (!fijo && t - e.visto > HORA_MS) { e.visto = t; e.vence = t + VIDA_TOKEN_MS; guardar() }
+        else if (fijo && t - e.visto > HORA_MS) { e.visto = t; guardar() }
         return e
       }
     }
