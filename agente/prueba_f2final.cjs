@@ -151,6 +151,15 @@ async function pruebaMovida() {
     ok(!!em.validar(g2.token) && !!em.validar(g3.token), 'otra renovación: el último en uso queda en gracia, el nuevo vale');
     em.quitarRef('9999999999999999');
     ok(em.validar(g2.token) === null && em.validar(g3.token) === null, 'revocar quita también el que estaba en gracia');
+    // [Re-QA2 BAJO-1] Cifrado fallido: se quita el nuevo y el anterior vuelve a su vencimiento, sin gracia.
+    const d1 = em.agregarNube('8888888888888888', 'Deshacer');
+    const venceD1 = em.lista().find((x) => x.nombre === 'Deshacer').vence;
+    const d2 = em.agregarNube('8888888888888888', 'Deshacer');
+    ok(em.validar(d1.token).gracia === true, 'antes de deshacer, el anterior está en gracia');
+    em.deshacerNube(d2.equipo.id, '8888888888888888');
+    const eqD1 = em.validar(d1.token);
+    ok(em.validar(d2.token) === null && eqD1 && !eqD1.gracia && eqD1.vence === venceD1, 'deshacerNube: el nuevo se va y el anterior recupera su vence sin gracia');
+    em.quitarRef('8888888888888888');
     reloj = 1_000_000_000_000;
   }
   ok(em.agregarNube('NO-ES-REF', 'x') === null && em.agregarNube('a1b2c3', 'x') === null, 'ref con forma inválida: no se crea nada');
@@ -234,6 +243,24 @@ async function pruebaMovida() {
   const cuenta2 = await cicloVinculos({ rpc: rpcFalso, prefijo: 'komo', device: 'dev-1', version: 'exe/1.18.0', emparejador: em3 });
   const eqViejo = em3.validar(tokenAna);
   ok(cuenta2.entregados === 0 && eqViejo && eqViejo.gracia === true && eqViejo.vence <= Date.now() + 10 * 60000, 'pendiente de nuevo (misma ref) y entrega fallida: el anterior sigue a lo más 10 min (gracia), sin hueco', cuenta2);
+  // [Re-QA2 BAJO-1] El cifrado falla en el ciclo: el anterior (Ana, en gracia) vuelve a valer como antes.
+  {
+    const emC = new Emparejador(path.join(tmp('eqC'), 'eq.json'));
+    const viejo = emC.agregarNube('0123456789abcdef', 'Mozo Ana');
+    const venceViejo = emC.lista()[0].vence;
+    const orig = crypto.publicEncrypt;
+    crypto.publicEncrypt = () => { throw new Error('falla simulada'); };
+    let ent = null;
+    try {
+      await cicloVinculos({ rpc: async (fn, p) => {
+        if (p.entregas) { ent = p.entregas; return { ok: true }; }
+        return { ok: true, revocados: [], pendientes: [{ id: crypto.randomUUID(), ref: '0123456789abcdef', nombre: 'Mozo Ana', clave_pub: spki }] };
+      }, prefijo: 'komo', device: 'dev-1', version: 'exe/1.18.0', emparejador: emC });
+    } finally { crypto.publicEncrypt = orig; }
+    const eqV = emC.validar(viejo.token);
+    ok(ent && ent[0].error === 'CLAVE_INVALIDA' && emC.lista().length === 1 && eqV && !eqV.gracia && eqV.vence === venceViejo,
+      'cifrado fallido en el ciclo: se avisa a la nube, no queda token nuevo y el anterior recupera vence y sale de gracia', { ent, n: emC.lista().length });
+  }
   const vacio = await cicloVinculos({ rpc: async () => ({ ok: false, error: 'X' }), prefijo: 'kipu', device: 'd', version: 'v', emparejador: em3 });
   ok(vacio.pendientes === 0, 'nube con ok:false: no hace nada');
   let lanzo = false;

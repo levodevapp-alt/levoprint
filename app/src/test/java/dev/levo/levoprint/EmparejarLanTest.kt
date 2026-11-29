@@ -177,6 +177,15 @@ class EmparejarLanTest {
     r.t += EmparejadorLan.GRACIA_REEMPLAZO_MS + 1
     assertNull(e.validar(g1))
     assertNotNull(e.validar(g2))
+    // [Re-QA2 BAJO-1] cifrado fallido: fuera el nuevo y el anterior recupera su vencimiento sin gracia
+    val (d1, v1) = e.crearDeNube("komo", "8888888888888888", "D")!!
+    val (d2, _) = e.crearDeNube("komo", "8888888888888888", "D")!!
+    assertTrue(e.validar(d1)!!.gracia)
+    e.deshacerNube("komo", "8888888888888888", d2)
+    assertNull(e.validar(d2))
+    val eq1 = e.validar(d1)!!
+    assertFalse(eq1.gracia)
+    assertEquals(v1, eq1.vence)
     assertNotNull(e.validar(c))
     assertTrue(e.quitarRef("komo", "0123456789abcdef"))
     assertNull(e.validar(b))

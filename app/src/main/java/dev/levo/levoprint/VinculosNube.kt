@@ -91,7 +91,11 @@ class VinculosNube(private val prefijo: String, private val emparejador: Emparej
         val alta = emparejador.crearDeNube(prefijo, ref, p.optString("nombre", "Equipo"))
         if (alta == null) { out.add(JSONObject().put("id", id).put("error", "DEMASIADOS_EQUIPOS")); continue }
         val (token, vence) = alta
-        val cifrado = CifradoToken.cifrar(p.optString("clave_pub"), token)
+        val cifrado = try { CifradoToken.cifrar(p.optString("clave_pub"), token) } catch (e: Exception) {
+          // [Re-QA2 BAJO-1] cifrado fallido: fuera el nuevo y el anterior recupera su vencimiento (sin gracia).
+          emparejador.deshacerNube(prefijo, ref, token)
+          throw CifradoToken.ClaveInvalida()
+        }
         out.add(JSONObject().put("id", id).put("cifrado", cifrado).put("vence", EmparejadorLan.iso(vence)))
         cuenta[0]++
       } catch (_: CifradoToken.ClaveInvalida) {

@@ -292,16 +292,35 @@ class Emparejador {
     // use el nuevo). Los que ya estaban en gracia se van (solo uno a la vez: el ultimo entregado y el que estaba en uso).
     const ahora = this.ahora();
     this.equipos = this.equipos.filter((e) => !(e.origen === 'nube' && e.ref === ref && e.gracia));
-    const previos = this.equipos.filter((e) => e.origen === 'nube' && e.ref === ref).map((e) => [e, e.vence]);
-    for (const [e] of previos) { e.gracia = true; e.vence = Math.min(e.vence, ahora + GRACIA_REEMPLAZO_MS); }
+    const previos = this.equipos.filter((e) => e.origen === 'nube' && e.ref === ref);
+    // venceAntes: para deshacer la gracia si el nuevo no llega a entregarse (lleno o cifrado fallido).
+    for (const e of previos) { e.gracia = true; e.venceAntes = e.vence; e.vence = Math.min(e.vence, ahora + GRACIA_REEMPLAZO_MS); }
     const r = this.crearEquipo({ nombre, origen: 'nube', ref });
     if (!r) {
       // Lleno: se deshace la gracia (sigue valiendo el que tenia, con su vencimiento).
-      for (const [e, vence] of previos) { delete e.gracia; e.vence = vence; }
+      this.restaurarGracia(ref);
       this.guardar();
       return null;
     }
     return r;
+  }
+
+  // Los equipos en gracia de esa ref vuelven a su vencimiento de antes (el reemplazo no se concreto).
+  restaurarGracia(ref) {
+    for (const e of this.equipos) {
+      if (e.origen === 'nube' && e.ref === ref && e.gracia) {
+        if (Number.isFinite(e.venceAntes)) e.vence = e.venceAntes;
+        delete e.gracia; delete e.venceAntes;
+      }
+    }
+  }
+
+  // [Re-QA2 BAJO-1] El token nuevo no se pudo entregar (cifrado fallido): se quita el nuevo y el anterior vuelve a
+  // valer como antes (sin gracia, con su vencimiento). Mismo patron que el caso «lleno».
+  deshacerNube(id, ref) {
+    this.equipos = this.equipos.filter((e) => e.id !== id);
+    this.restaurarGracia(ref);
+    this.guardar();
   }
 
   // [LP-F2-M1] El dueño revocó el vinculo en la app: se quita el equipo de esa ref (si sigue aqui).

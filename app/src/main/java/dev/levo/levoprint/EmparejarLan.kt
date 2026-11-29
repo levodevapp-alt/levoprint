@@ -37,11 +37,12 @@ class EquipoLan(
   val id: String, var nombre: String, var hash: String, val creado: Long, var visto: Long, var vence: Long,
   val ip: String, val origen: String = "pin", val tecnico: Boolean = false, val ref: String? = null, val app: String? = null,
   // [Re-QA BAJO-1] token de la nube reemplazado: vale hasta que se usa el nuevo o 10 min
-  var gracia: Boolean = false
+  var gracia: Boolean = false,
+  var venceAntes: Long? = null   // [Re-QA2 BAJO-1] para deshacer la gracia si el nuevo no se entrega
 ) {
   fun json(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("hash", hash).put("creado", creado)
     .put("visto", visto).put("vence", vence).put("ip", ip).put("origen", origen).put("tecnico", tecnico)
-    .also { if (ref != null) it.put("ref", ref); if (app != null) it.put("app", app); if (gracia) it.put("gracia", true) }
+    .also { if (ref != null) it.put("ref", ref); if (app != null) it.put("app", app); if (gracia) it.put("gracia", true); venceAntes?.let { v -> it.put("venceAntes", v) } }
 
   // Para la pantalla y /v1/tecnico/estado: sin el hash.
   fun publico(): JSONObject = JSONObject().put("id", id).put("nombre", nombre).put("origen", origen).put("tecnico", tecnico)
@@ -57,7 +58,8 @@ class EquipoLan(
       val vence = o.opt("vence") as? Number ?: return null
       return EquipoLan(id, o.optString("nombre", "Equipo"), hash, o.optLong("creado", 0L), o.optLong("visto", 0L), vence.toLong(),
         o.optString("ip", ""), if (o.optString("origen") == "nube") "nube" else "pin", o.optBoolean("tecnico", false),
-        (o.opt("ref") as? String)?.ifBlank { null }, (o.opt("app") as? String)?.ifBlank { null }, o.optBoolean("gracia", false))
+        (o.opt("ref") as? String)?.ifBlank { null }, (o.opt("app") as? String)?.ifBlank { null }, o.optBoolean("gracia", false),
+        (o.opt("venceAntes") as? Number)?.toLong())
     }
   }
 }
@@ -277,14 +279,31 @@ class EmparejadorLan(private val archivo: File, private val ahora: () -> Long = 
     val t = ahora()
     // [Re-QA BAJO-1] El anterior de esa ref NO se borra: queda en gracia (10 min o hasta que se use el nuevo).
     equipos.removeAll { it.origen == "nube" && it.ref == ref && it.app == app && it.gracia }
-    val previos = equipos.filter { it.origen == "nube" && it.ref == ref && it.app == app }.map { it to it.vence }
-    for ((e, _) in previos) { e.gracia = true; e.vence = minOf(e.vence, t + GRACIA_REEMPLAZO_MS) }
-    if (!liberarLugar()) { for ((e, v) in previos) { e.gracia = false; e.vence = v }; guardar(); return null }
+    val previos = equipos.filter { it.origen == "nube" && it.ref == ref && it.app == app }
+    for (e in previos) { e.gracia = true; e.venceAntes = e.vence; e.vence = minOf(e.vence, t + GRACIA_REEMPLAZO_MS) }
+    if (!liberarLugar()) { restaurarGracia(app, ref); guardar(); return null }
     val token = tokenNuevo()
     val eq = EquipoLan(idNuevo(), limpiarNombre(nombre), sha(token), t, t, t + VIDA_NUBE_MS, "", "nube", false, ref, app)
     equipos.add(eq)
     guardar()
     return token to eq.vence
+  }
+
+  // Los equipos en gracia de esa ref vuelven a su vencimiento de antes (el reemplazo no se concretó).
+  private fun restaurarGracia(app: String, ref: String) {
+    for (e in equipos) if (e.origen == "nube" && e.ref == ref && e.app == app && e.gracia) {
+      e.venceAntes?.let { e.vence = it }
+      e.gracia = false; e.venceAntes = null
+    }
+  }
+
+  // [Re-QA2 BAJO-1] El token nuevo no se pudo cifrar/entregar: se quita el nuevo (por su token) y el anterior
+  // vuelve a valer como antes. Mismo patrón que el caso «lleno».
+  @Synchronized fun deshacerNube(app: String, ref: String, tokenNuevo: String) {
+    val h = sha(tokenNuevo)
+    equipos.removeAll { it.hash == h }
+    restaurarGracia(app, ref)
+    guardar()
   }
 
   // [LP-F2-M1] revocados: quita los equipos de la nube de esa ref (efecto inmediato).

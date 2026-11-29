@@ -243,6 +243,12 @@ Cambios del QA de seguridad (28-nov, GO con cambios):
     local; `Origin` solo corta el reuso torpe de un token copiado fuera de la app.
   - **`{confirmar:true}` en `quitar_equipo` es anti-error, no un control:** cualquier técnico con su token puede mandarlo.
     Sirve para que un toque suelto en la pantalla técnica no deje a la caja sin imprimir.
+- **Re-QA 3 (29-nov, GO):** si el cifrado del token nuevo falla, LevoPrint quita el nuevo y el anterior **recupera su
+  vencimiento y sale de gracia** (mismo patrón que «lleno»), en exe y APK.
+  **Riesgo conocido (BAJO-2):** revocar en la app tarda en llegar a LevoPrint lo que tarda su siguiente latido con
+  internet (≤ 60 s por app con «Imprimir sin internet» encendido). Si la PC del local está **sin internet**, un token
+  revocado sigue sirviendo hasta que vuelva la red o venza (24 h los de la nube). Para cortarlo ya: «Quitar» en la
+  ventana de la PC o en la sección Técnico.
 - **BAJO-6 (pendiente, LP-F2-M8 💡):** un equipo falso en la LAN podría hacerse pasar por LevoPrint ante el front. Mitigado
   hoy porque el front solo manda su token a las IP que publicó el agente real en la nube y el token sirve solo en ese
   LevoPrint. Reto firmado en `/v1/hola` (HMAC con un secreto compartido por el latido) para la próxima tanda.
