@@ -30,8 +30,10 @@
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+  <!-- [LP-O02] allowBackup=false: los equipos emparejados (sha256 de sus tokens), el diario y las rutas no salen
+       del equipo en una copia de seguridad de Android. -->
   <application
-    android:allowBackup="true"
+    android:allowBackup="false"
     android:icon="@mipmap/ic_launcher"
     android:roundIcon="@mipmap/ic_launcher_round"
     android:label="@string/app_name"

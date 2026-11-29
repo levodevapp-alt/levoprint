@@ -26,6 +26,7 @@ import androidx.core.app.ActivityCompat
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
   private val h = Handler(Looper.getMainLooper())
@@ -330,6 +331,10 @@ class MainActivity : AppCompatActivity() {
     if (intent?.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) buscarEnFondo(false)
     atenderPermisoUsb(intent)
 
+    // [LP-O02] «Imprimir sin internet» y [LP-F2-M6] sección Técnico (5 toques sobre la versión).
+    prepararLan()
+    prepararTecnico()
+
     // Arranque automático si ya hay configuración (tras reinicio/reapertura).
     // Si el servicio corre pero esta desactivado, abrir la app lo despierta
     // para reintentar al instante (onStartCommand).
@@ -339,7 +344,7 @@ class MainActivity : AppCompatActivity() {
     }
     refrescar()
     tick = object : Runnable {
-      override fun run() { log.text = PrintService.ultimoLog; refrescar(); refrescarDestinos(); h.postDelayed(this, 1500) }
+      override fun run() { log.text = PrintService.ultimoLog; refrescar(); refrescarDestinos(); refrescarLan(); h.postDelayed(this, 1500) }
     }
     h.post(tick!!)
   }
@@ -690,6 +695,226 @@ class MainActivity : AppCompatActivity() {
         }
       }
     }.start()
+  }
+
+  // ---- [LP-O02 · APK] «Imprimir sin internet» (servidor :9120) ----
+  // Interruptor apagado por defecto. Con él encendido: las direcciones de este equipo, «Emparejar equipo» (PIN de
+  // 6 dígitos que dura 3 min y sirve una vez), «Otro PIN» (levanta un bloqueo por intentos) y los equipos emparejados
+  // con «Quitar» (efecto inmediato). El PIN solo se ve en esta pantalla. Se repinta en el tick de 1,5 s; la lista de
+  // equipos solo si cambió (firma), para no perder el toque.
+  private var firmaLan = ""
+
+  private fun prepararLan() {
+    val sw = findViewById<MaterialSwitch>(R.id.swLan)
+    sw.isChecked = Prefs.getLan(this)
+    sw.setOnCheckedChangeListener { _, on ->
+      Lan.cambiar(this, on)
+      // El servidor vive en el servicio: si no corría, se arranca (con algún vínculo).
+      if (on && !PrintService.activo && Prefs.leer(this) != null) {
+        val i = Intent(this, PrintService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+      }
+      vibrar(doble = false)
+      firmaLan = ""
+      h.postDelayed({ refrescarLan() }, 600)
+    }
+    findViewById<Button>(R.id.btnLanPin).setOnClickListener { pedirPinLan(tecnico = false, otro = false) }
+    findViewById<Button>(R.id.btnLanOtroPin).setOnClickListener { pedirPinLan(tecnico = false, otro = true) }
+  }
+
+  private fun pedirPinLan(tecnico: Boolean, otro: Boolean) {
+    val aviso = Lan.pedirPin(this, tecnico, otro)
+    val t = findViewById<TextView>(R.id.txtLanAviso)
+    if (aviso != null) { t.text = aviso; t.visibility = View.VISIBLE; vibrar(doble = true) }
+    else { t.visibility = View.GONE; vibrar(doble = false) }
+    firmaLan = ""
+    refrescarLan()
+  }
+
+  private fun refrescarLan() {
+    val card = findViewById<View>(R.id.cardLan) ?: return
+    if (Prefs.leer(this) == null) { card.visibility = View.GONE; return }
+    card.visibility = View.VISIBLE
+    val e = Lan.estadoPantalla(this)
+    val txt = findViewById<TextView>(R.id.txtLan)
+    txt.text = when {
+      !e.activo -> "Apagado: solo imprime por internet."
+      e.error != null -> e.error
+      !e.escuchando -> "Encendiendo…"
+      e.urls.isEmpty() -> "Encendido en el puerto " + e.puerto + ", pero este equipo no está en un Wi-Fi o cable del local."
+      else -> "Encendido. Dirección de este equipo: " + e.urls.joinToString(" · ")
+    }
+    txt.setTextColor(if (e.error != null) COLOR_ERROR else if (e.activo && e.escuchando) COLOR_OK else COLOR_TEXTO)
+    val pin = findViewById<TextView>(R.id.txtLanPin)
+    if (e.pin != null) {
+      pin.visibility = View.VISIBLE
+      pin.text = e.pin.chunked(3).joinToString(" ") + "\n" + (if (e.pinTecnico) "PIN de técnico · " else "") +
+        "vence en " + (e.pinVenceS / 60) + ":" + String.format(java.util.Locale.US, "%02d", e.pinVenceS % 60)
+    } else pin.visibility = View.GONE
+    val aviso = findViewById<TextView>(R.id.txtLanAviso)
+    if (e.bloqueado) {
+      aviso.visibility = View.VISIBLE
+      aviso.text = if (e.acumulado) "Alguien intentó muchos PIN. Emparejamiento bloqueado: toca «Otro PIN» si eres tú."
+        else if (e.bloqueoS > 0) "Hubo demasiados intentos con PIN errado. Podrás pedir «Otro PIN» en " + Math.ceil(e.bloqueoS / 60.0).toInt() + " min."
+        else "Hubo demasiados intentos con PIN errado. Toca «Otro PIN» para emparejar de nuevo."
+    }
+    findViewById<View>(R.id.boxLanBotones).visibility = if (e.activo && e.escuchando) View.VISIBLE else View.GONE
+    val firma = e.activo.toString() + e.escuchando + e.equipos.joinToString("|") { it.id + it.nombre + it.origen + it.tecnico }
+    if (firma == firmaLan) return
+    firmaLan = firma
+    val box = findViewById<LinearLayout>(R.id.boxLanEquipos)
+    box.removeAllViews()
+    if (!e.activo) return
+    box.addView(textoChico(if (e.equipos.isEmpty()) "Ningún equipo emparejado todavía." else "EQUIPOS EMPAREJADOS", COLOR_NEUTRO, 8))
+    for (q in e.equipos) {
+      val fila = LinearLayout(this)
+      fila.orientation = LinearLayout.HORIZONTAL
+      fila.gravity = Gravity.CENTER_VERTICAL
+      val tv = TextView(this)
+      tv.text = q.nombre + (if (q.origen == "nube") " · desde la app" else "") + (if (q.tecnico) " · técnico" else "")
+      tv.setTextColor(COLOR_TEXTO)
+      tv.textSize = 13f
+      fila.addView(tv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+      val b = Button(this)
+      b.text = "Quitar"
+      b.minHeight = (48 * resources.displayMetrics.density).toInt()
+      b.setOnClickListener {
+        // Optimista: se quita al toque (como en la ventana del .exe); para volver, se empareja de nuevo.
+        Lan.quitarEquipo(this, q.id)
+        vibrar(doble = false)
+        firmaLan = ""
+        refrescarLan()
+      }
+      fila.addView(b)
+      box.addView(fila)
+    }
+  }
+
+  // ---- [LP-F2-M4 · M6] Sección Técnico (escondida: 5 toques sobre la versión) ----
+  private var toquesVersion = 0
+  private var primerToque = 0L
+
+  private fun msgTec(t: String, color: Int) {
+    val v = findViewById<TextView>(R.id.txtTecMsg)
+    v.text = t
+    v.setTextColor(color)
+  }
+
+  private fun enFondoTec(espera: String, trabajo: () -> Pair<String, Int>) {
+    msgTec(espera, COLOR_NEUTRO)
+    Thread {
+      val (t, c) = try { trabajo() } catch (x: Exception) { ("No se pudo: " + (x.message ?: "error")) to COLOR_ERROR }
+      h.post { if (!isFinishing) { msgTec(t, c); vibrar(doble = c == COLOR_ERROR) } }
+    }.start()
+  }
+
+  private fun textoRutas(): String {
+    val j = Lan.tecnicoEstado(this)
+    val sb = StringBuilder("LevoPrint " + Agent.VERSION + " (apk) · " + j.optString("equipo") + "\nIPs: " +
+      (0 until (j.optJSONArray("ips")?.length() ?: 0)).joinToString(", ") { j.getJSONArray("ips").getString(it) }.ifBlank { "sin red del local" } +
+      (Lan.puerto?.let { " · puerto $it" } ?: " · impresión sin internet apagada"))
+    val ests = j.optJSONArray("estaciones")
+    for (i in 0 until (ests?.length() ?: 0)) {
+      val e = ests!!.getJSONObject(i)
+      val d = e.optJSONObject("destino")
+      val donde = when {
+        d?.has("ip") == true -> d.optString("ip") + ":" + d.optInt("puerto", 9100)
+        d?.has("usbId") == true -> "USB " + d.optString("usbId")
+        d?.has("btMac") == true -> "BT " + d.optString("btMac")
+        else -> "sin impresora"
+      }
+      sb.append("\n\n").append(e.optString("app").uppercase()).append(" · ").append(e.optString("nombre")).append("\n  ")
+        .append(e.optString("transporte")).append(" ").append(donde).append(if (e.optBoolean("listo")) " · lista" else " · NO lista")
+      e.optJSONObject("huella")?.let { hu ->
+        val partes = listOfNotNull(hu.optString("nombre").ifBlank { null }, hu.optString("modelo").ifBlank { null }, hu.optString("serie").ifBlank { null }?.let { "serie $it" })
+        if (partes.isNotEmpty()) sb.append("\n  huella: ").append(partes.joinToString(" · "))
+      } ?: sb.append("\n  sin huella")
+      e.optJSONObject("movida")?.let { m -> sb.append("\n  se movió a ").append(m.optString("ip")).append(":").append(m.optInt("puerto", 9100)) }
+    }
+    val eqs = j.optJSONArray("equipos")
+    sb.append("\n\nEquipos emparejados: ").append(eqs?.length() ?: 0)
+    return sb.toString()
+  }
+
+  private fun prepararTecnico() {
+    val ver = findViewById<TextView>(R.id.txtVersion)
+    ver.text = "LevoPrint " + Agent.VERSION
+    val box = findViewById<View>(R.id.boxTecnico)
+    ver.setOnClickListener {
+      val t = System.currentTimeMillis()
+      if (t - primerToque > 3000L) { primerToque = t; toquesVersion = 0 }
+      toquesVersion++
+      if (toquesVersion >= 5) {
+        toquesVersion = 0
+        val abrir = box.visibility != View.VISIBLE
+        box.visibility = if (abrir) View.VISIBLE else View.GONE
+        vibrar(doble = false)
+        if (abrir) {
+          findViewById<TextView>(R.id.txtTecRutas).text = textoRutas()
+          val sv = findViewById<android.widget.ScrollView>(R.id.scrollMain)
+          sv.post { sv.smoothScrollTo(0, box.top) }
+        }
+      }
+    }
+    val inIp = findViewById<EditText>(R.id.inTecIp)
+    val inNueva = findViewById<EditText>(R.id.inTecNueva)
+    findViewById<Button>(R.id.btnTecRutas).setOnClickListener { findViewById<TextView>(R.id.txtTecRutas).text = textoRutas(); msgTec("", COLOR_NEUTRO) }
+    findViewById<Button>(R.id.btnTecBuscar).setOnClickListener {
+      val ctx = applicationContext
+      enFondoTec("Buscando impresoras (unos segundos)…") {
+        val r = Lan.tecnicoBuscar(ctx).optJSONArray("impresoras")
+        val l = (0 until (r?.length() ?: 0)).map { r!!.getJSONObject(it) }
+        (if (l.isEmpty()) "No se encontró ninguna." else l.joinToString("\n") { o ->
+          o.optString("transporte") + " · " + o.optString("nombre") + " (" + o.optString("ref") + ")" +
+            (o.optJSONObject("huella")?.optString("nombre")?.ifBlank { null }?.let { " · $it" } ?: "")
+        }) to COLOR_TEXTO
+      }
+    }
+    findViewById<Button>(R.id.btnTecProbar).setOnClickListener {
+      val ip = inIp.text.toString().trim()
+      val ctx = applicationContext
+      enFondoTec("Enviando un papel de prueba a $ip…") {
+        val r = Lan.tecnicoPrueba(ctx, JSONObject().put("ref", ip))
+        if (r.optBoolean("ok")) "Salió el papel de prueba en $ip." to COLOR_OK
+        else (if (r.optString("error") == "DESTINO_INVALIDO") "Esa IP no es válida (tiene que ser de la red del local, ej. 192.168.1.50)."
+          else "La impresora no respondió en $ip.") to COLOR_ERROR
+      }
+    }
+    findViewById<Button>(R.id.btnTecIdentificar).setOnClickListener {
+      val ip = inIp.text.toString().trim()
+      enFondoTec("Identificando $ip…") {
+        val r = Tecnico.identificar(ip, Lan.huellas(applicationContext))
+        if (!r.optBoolean("ok")) return@enFondoTec "Esa IP no es válida (tiene que ser de la red del local)." to COLOR_ERROR
+        val hu = r.optJSONObject("huella")
+        ("Marca: " + r.optString("marca") + (r.optString("modelo").ifBlank { null }?.let { " · $it" } ?: "") +
+          (if (r.has("web")) "\nPágina web: " + r.optString("web") else "\nSin página web") +
+          (hu?.let { "\nHuella: " + listOfNotNull(it.optString("nombre").ifBlank { null }, it.optString("serie").ifBlank { null }).joinToString(" · ").ifBlank { "solo modelo" } } ?: "\nSin huella (no hay nombre DNS ni respuesta GS I)") +
+          (r.optString("aviso").ifBlank { null }?.let { "\n$it" } ?: "")) to COLOR_TEXTO
+      }
+    }
+    findViewById<Button>(R.id.btnTecCambiarIp).setOnClickListener {
+      val b = JSONObject().put("ip", inIp.text.toString().trim()).put("nueva", inNueva.text.toString().trim())
+      val ctx = applicationContext
+      enFondoTec("Revisando las IP…") {
+        val r = Tecnico.cambiarIp(b, Red.interfaces(ctx), Lan.huellas(ctx))
+        when {
+          r.optBoolean("ok") -> "Listo: la impresora quedó en " + r.optString("ip") + "." to COLOR_OK
+          r.optString("error") == "MARCA_SIN_HERRAMIENTA" -> {
+            val pasos = r.optJSONArray("pasos")
+            ("Marca: " + r.optString("marca") + ". " + r.optString("mensaje") + "\n" +
+              (0 until (pasos?.length() ?: 0)).joinToString("\n") { (it + 1).toString() + ". " + pasos!!.getString(it) }) to COLOR_AVISO
+          }
+          else -> r.optString("mensaje", r.optString("error")) to COLOR_ERROR
+        }
+      }
+    }
+    findViewById<Button>(R.id.btnTecEmparejar).setOnClickListener {
+      val aviso = Lan.pedirPin(this, tecnico = true, otro = false)
+      if (aviso != null) { msgTec(aviso, COLOR_ERROR); vibrar(doble = true) }
+      else { msgTec("PIN de técnico arriba, en «Imprimir sin internet» (dura 3 min; el permiso del técnico vence a las 8 h).", COLOR_OK); vibrar(doble = false) }
+      firmaLan = ""
+      refrescarLan()
+    }
   }
 
   // ---- [MM4-06] Vibracion: corta = exito, doble = error ----

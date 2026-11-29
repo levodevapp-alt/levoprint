@@ -33,6 +33,7 @@ object Impresoras {
     @Volatile var informadoTs = 0L
     @Volatile var buscadoPendiente = false
     @Volatile var preguntar = false                 // tras vincular sin impresora: la pantalla pregunta
+    @Volatile var desactivado = false               // [LP-O02] AGENTE_INVALIDO en esta app: la LAN responde 423
   }
 
   data class Resultado(val ok: Boolean, val mensaje: String, val modo16: Boolean = false)
@@ -157,7 +158,7 @@ object Impresoras {
     val lock = candados.getOrPut(d.clave) { Any() }
     synchronized(lock) {
       when (d.transporte) {
-        "red" -> Agent.imprimirTcp(d.ip ?: throw RuntimeException("SIN_IP: estacion sin IP"), d.puerto, texto)
+        "red" -> imprimirRed(ctx, d, texto)
         "bluetooth" -> {
           if (!d.propio) throw RuntimeException("IMPRESORA_EN_OTRO_EQUIPO: la impresora Bluetooth de " + d.nombre + " esta en otro equipo")
           Bt.imprimir(d.btMac ?: throw RuntimeException("SIN_BLUETOOTH: estacion Bluetooth sin impresora"), texto)
@@ -168,6 +169,33 @@ object Impresoras {
         }
         else -> throw RuntimeException("TRANSPORTE_NO_SOPORTADO: " + d.transporte)
       }
+    }
+  }
+
+  // [LP-F2-M3] Red con movida y reencuentro por huella:
+  //   · si la impresora ya se mudó (movida local, aún sin la IP nueva en la nube), se usa la IP nueva;
+  //   · si NO contesta (rechazo / sin respuesta ANTES de mandar un byte; nunca un DUDOSO) y tiene huella con nombre:
+  //     barrido del 9100 (como mucho uno cada 2 min por impresora); si aparece en otra IP, se anota la movida, se
+  //     reintenta UNA vez allí y, con internet, Lan corrige la estación en la nube (agente_estacion_elegir).
+  //   · cuando un papel sale bien, se aprende el nombre DNS (como mucho cada 10 min, en otro hilo).
+  private fun imprimirRed(ctx: Context, d: Destino, texto: String) {
+    val ip0 = d.ip ?: throw RuntimeException("SIN_IP: estacion sin IP")
+    val hs = Lan.huellas(ctx)
+    val mv = hs.movidaDe(ip0, d.puerto)
+    val ip = mv?.ip ?: ip0
+    val puerto = mv?.puerto ?: d.puerto
+    try {
+      Agent.imprimirTcp(ip, puerto, texto)
+      Lan.alSalirBien(ctx, ip, puerto)
+    } catch (e: ErrorImpresion) {
+      if (!e.antesDeEnviar) throw e
+      val h = hs.huella(ip, puerto) ?: hs.huella(ip0, d.puerto) ?: throw e
+      if (h.nombre == null || !hs.puedeBarrer(ip, puerto)) throw e
+      val nueva = try { Red.buscarHuella(ctx, h, ip) } catch (_: Exception) { null } ?: throw e
+      hs.mover(ip0, d.puerto, nueva, puerto)
+      PrintService.ultimoLog = "La impresora de " + d.nombre + " cambió de IP: " + ip + " -> " + nueva + " (reintento)"
+      Agent.imprimirTcp(nueva, puerto, texto)   // UNA vez; si falla, va el error de este intento
+      Lan.alMoverse(ctx)
     }
   }
 
@@ -237,6 +265,12 @@ object Impresoras {
     }
     if (!r.optBoolean("ok")) return Resultado(false, mensajeElegir(r.optString("error"), c.prefijo))
     st.preguntar = false
+    // [LP-F2-M3] Al asignar una de red: huella (nombre DNS + GS I) en otro hilo; una movida vieja de esa IP sobra.
+    if (d.transporte == "red" && d.ip != null) {
+      val hs = Lan.huellas(ctx)
+      hs.quitarMovida(d.ip, d.puerto)
+      Thread { try { Lan.aprenderHuella(d.ip, d.puerto, conGsI = true) } catch (_: Exception) {} }.start()
+    }
     try { st.estaciones = Agent.estaciones(c); informar(ctx, c, false) } catch (_: Exception) {}
     return Resultado(true, "Listo: " + estNombre + " imprime en " + e.nombre + ".")
   }
