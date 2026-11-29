@@ -170,15 +170,15 @@ Salieron de revisar con Luis cómo imprime ME (PrintNode) frente a LevoPrint sin
 
 ### Estado (se completa al cerrar `feat/lp-f2-final`)
 
-| ID | Estado | Dónde |
+| ID | Estado (28-nov, rama `feat/lp-f2-final`, sin publicar) | Dónde |
 |---|---|---|
-| LP-F2-M1 | en curso | ver §12.1 |
-| LP-F2-M2 | en curso | ver §12.2 |
-| LP-F2-M3 | en curso | ver §12.3 |
-| LP-F2-M4 | en curso | ver §12.4 |
-| LP-F2-M5 | en curso | `docs/GUIA_TECNICA_RED.md` |
-| LP-F2-M6 | en curso | ver §12.4 |
-| LP-F2-M7 | en curso | ver §12.5 |
+| LP-F2-M1 | Hecho, **por QA de seguridad**; SQL `lp_vinculo` sin aplicar (ensayo local 198/198) | §12.1 · exe `lib/vinculosNube.js` · APK `VinculosNube.kt` · levodev-modules `templates/lp_vinculo` · núcleo `impresora.js` `vincularSolo` |
+| LP-F2-M2 | Hecho (sin build de las apps) | `core/front/components/LevoPrintVincular.vue` en KOMO MozoSala y Caja, KIPU Caja y Mostrador, KUTI Tablero de caja |
+| LP-F2-M3 | Hecho en exe (MAC por ARP, probado con agente completo); APK por nombre DNS / `GS I` (sin compilar) | §12.3 · `lib/huella.js` · `Huellas.kt` |
+| LP-F2-M4 | **Parcial**: base segura (identificar marca, validar IP libre y de la misma red, pasos por marca). Cambio automático por marca **pendiente con hardware** | `lib/tecnico.js` · `Tecnico.kt` · ERP «Técnico · LevoPrint» |
+| LP-F2-M5 | Hecho | `docs/GUIA_TECNICA_RED.md` |
+| LP-F2-M6 | Hecho (exe probado; APK y ERP sin compilar) | sección Técnico escondida (5 toques en la versión), `/v1/tecnico/*` con token técnico de 8 h, ERP `TecnicoLevoPrint.vue` |
+| LP-F2-M7 | Hecho (32/32 pruebas del núcleo) | `imprimir()` salta la LAN 60 s solo si hay nube |
 
 ## 12. Contrato de M1 a M7 (`feat/lp-f2-final`, 28-nov)
 
