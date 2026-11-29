@@ -131,6 +131,50 @@
           android:backgroundTint="@color/oro" android:textColor="@color/navy" />
     </LinearLayout>
 
+    <!-- [LP-O02 · APK] «Imprimir sin internet»: la caja / el mozo emparejados (PIN de 3 min o vínculo desde la app)
+         mandan el papel directo a este equipo por la red del local (:9120). Apagado por defecto. Lo arma MainActivity. -->
+    <LinearLayout android:id="@+id/cardLan" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="12dp"
+        android:orientation="vertical" android:padding="14dp" android:background="#14406C"
+        android:visibility="gone">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:orientation="horizontal" android:gravity="center_vertical" android:minHeight="48dp">
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/swLan"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="10dp"
+            android:text="Imprimir sin internet (red del local)" android:textStyle="bold"
+            android:textColor="#EAF4FF" android:textSize="14sp" />
+      </LinearLayout>
+      <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:layout_marginTop="4dp" android:textColor="#8FB6D9" android:textSize="12sp"
+          android:text="Si se cae el internet del local, la caja y los mozos conectados al mismo Wi-Fi siguen imprimiendo aquí. Solo comandas, precuentas, tickets y la prueba: los comprobantes salen cuando vuelve internet." />
+      <TextView android:id="@+id/txtLan" android:layout_width="match_parent"
+          android:layout_height="wrap_content" android:layout_marginTop="8dp"
+          android:textColor="#EAF4FF" android:textSize="13sp" />
+      <TextView android:id="@+id/txtLanPin" android:layout_width="match_parent"
+          android:layout_height="wrap_content" android:layout_marginTop="8dp"
+          android:gravity="center" android:visibility="gone" android:fontFamily="monospace"
+          android:textColor="@color/oro" android:textSize="28sp" android:textStyle="bold" />
+      <TextView android:id="@+id/txtLanAviso" android:layout_width="match_parent"
+          android:layout_height="wrap_content" android:layout_marginTop="6dp" android:visibility="gone"
+          android:textColor="#FF8080" android:textSize="13sp" android:textStyle="bold" />
+      <LinearLayout android:id="@+id/boxLanBotones" android:layout_width="match_parent"
+          android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+        <Button android:id="@+id/btnLanPin" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="48dp"
+            android:layout_marginEnd="4dp" android:text="Emparejar equipo" android:textStyle="bold"
+            android:backgroundTint="@color/cian" android:textColor="@color/navy" />
+        <Button android:id="@+id/btnLanOtroPin" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="48dp"
+            android:layout_marginStart="4dp" android:text="Otro PIN"
+            android:backgroundTint="@color/navy" android:textColor="#EAF4FF" />
+      </LinearLayout>
+      <LinearLayout android:id="@+id/boxLanEquipos" android:layout_width="match_parent"
+          android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginTop="6dp" />
+    </LinearLayout>
+
     <View android:layout_width="match_parent" android:layout_height="1dp"
         android:background="#14406C" android:layout_marginTop="18dp" android:layout_marginBottom="6dp" />
     <!-- [MM4-08] La configuración manual va plegada (cerrada por defecto): si alguien toca
@@ -204,5 +248,61 @@
     <TextView android:id="@+id/txtLog" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:layout_marginTop="10dp"
         android:fontFamily="monospace" android:textColor="#8FB6D9" android:textSize="11sp" />
+
+    <!-- [LP-F2-M6] Versión: 5 toques abren la sección «Técnico» (escondida: el cliente no la ve en el uso diario). -->
+    <TextView android:id="@+id/txtVersion" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="18dp" android:minHeight="48dp"
+        android:gravity="center" android:textColor="#5F8AB0" android:textSize="12sp" />
+
+    <!-- [LP-F2-M4 · M6] Técnico: rutas por estación (huella y movida), buscar, prueba a una IP, identificar,
+         cambiar IP (hoy solo con los pasos por marca: ningún comando automático está verificado) y Emparejar técnico. -->
+    <LinearLayout android:id="@+id/boxTecnico" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="8dp"
+        android:orientation="vertical" android:padding="14dp" android:background="#14406C"
+        android:visibility="gone">
+      <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:text="Técnico" android:textColor="@color/oro" android:textSize="16sp" android:textStyle="bold" />
+      <TextView android:id="@+id/txtTecRutas" android:layout_width="match_parent"
+          android:layout_height="wrap_content" android:layout_marginTop="6dp"
+          android:fontFamily="monospace" android:textColor="#EAF4FF" android:textSize="12sp" />
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:orientation="horizontal" android:layout_marginTop="8dp">
+        <Button android:id="@+id/btnTecRutas" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="48dp"
+            android:layout_marginEnd="4dp" android:text="Ver rutas"
+            android:backgroundTint="@color/navy" android:textColor="#EAF4FF" />
+        <Button android:id="@+id/btnTecBuscar" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="48dp"
+            android:layout_marginStart="4dp" android:text="Buscar impresoras"
+            android:backgroundTint="@color/cian" android:textColor="@color/navy" />
+      </LinearLayout>
+      <TextView style="@style/Etiqueta" android:text="IP de la impresora" />
+      <EditText android:id="@+id/inTecIp" style="@style/Campo"
+          android:hint="192.168.1.50" android:inputType="textUri" android:background="@color/navy" />
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:orientation="horizontal" android:layout_marginTop="8dp">
+        <Button android:id="@+id/btnTecProbar" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="48dp"
+            android:layout_marginEnd="4dp" android:text="Papel de prueba"
+            android:backgroundTint="@color/oro" android:textColor="@color/navy" />
+        <Button android:id="@+id/btnTecIdentificar" android:layout_width="0dp"
+            android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="48dp"
+            android:layout_marginStart="4dp" android:text="Identificar"
+            android:backgroundTint="@color/cian" android:textColor="@color/navy" />
+      </LinearLayout>
+      <TextView style="@style/Etiqueta" android:text="IP nueva (para cambiar la IP de la impresora)" />
+      <EditText android:id="@+id/inTecNueva" style="@style/Campo"
+          android:hint="192.168.1.60" android:inputType="textUri" android:background="@color/navy" />
+      <Button android:id="@+id/btnTecCambiarIp" android:layout_width="match_parent"
+          android:layout_height="wrap_content" android:layout_marginTop="8dp" android:minHeight="48dp"
+          android:text="Cambiar IP" android:backgroundTint="@color/navy" android:textColor="#EAF4FF" />
+      <Button android:id="@+id/btnTecEmparejar" android:layout_width="match_parent"
+          android:layout_height="wrap_content" android:layout_marginTop="8dp" android:minHeight="48dp"
+          android:text="Emparejar técnico (8 h)" android:textStyle="bold"
+          android:backgroundTint="@color/oro" android:textColor="@color/navy" />
+      <TextView android:id="@+id/txtTecMsg" android:layout_width="match_parent"
+          android:layout_height="wrap_content" android:layout_marginTop="8dp"
+          android:textColor="#8FB6D9" android:textSize="13sp" />
+    </LinearLayout>
   </LinearLayout>
 </ScrollView>
