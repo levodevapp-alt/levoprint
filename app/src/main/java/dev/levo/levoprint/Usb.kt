@@ -99,7 +99,8 @@ object Usb {
       while (i < datos.size) {
         val n = minOf(BLOQUE, datos.size - i)
         val enviados = con.bulkTransfer(ep, datos, i, n, TIEMPO_MS)
-        if (enviados <= 0) throw RuntimeException("USB_ERROR: la impresora USB no recibio los datos")
+        // [LP-O02] Conservador: un corte del envío USB cuenta como DUDOSO (pudo salir una parte): el reintento lleva sello.
+        if (enviados <= 0) throw ErrorImpresion("USB_ERROR: la impresora USB no recibio los datos", dudoso = true)
         i += enviados
         if (i < datos.size) try { Thread.sleep(30) } catch (_: InterruptedException) {}
       }

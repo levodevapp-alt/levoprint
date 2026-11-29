@@ -17,6 +17,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 
 // Servicio en primer plano: mantiene vivo el bucle de impresion aunque
 // la pantalla se apague (celular dedicado, enchufado en la red del local).
@@ -48,6 +49,11 @@ import androidx.core.content.ContextCompat
 //
 // [LP-U1] Con varias apps vinculadas (KOMO, KIPU, KUTI), todo lo anterior vale POR
 // vinculo; el modo ahorro entra solo si TODOS estan desactivados (ver bucle()).
+//
+// [LP-O02 · APK 1.10.0] Este servicio tambien sostiene el servidor de la red del local (:9120, Lan.kt) cuando
+// «Imprimir sin internet» esta encendido: al ser de primer plano y con wake lock, Android no mata el puerto.
+// Cada papel de la nube pasa por el diario anti-duplicado (Diario.kt): si ya salio por la LAN (COMANDA/PRECUENTA
+// con el mismo payload.jobId) o en una vuelta anterior cuyo print_marcar se perdio, se marca hecho sin imprimir.
 class PrintService : Service() {
   @Volatile private var corriendo = false
   private var hilo: Thread? = null
@@ -139,6 +145,8 @@ class PrintService : Service() {
     if (lista.isEmpty()) { stopSelf(); return START_NOT_STICKY }
     try { arrancarForeground(TXT_ACTIVO) } catch (e: Exception) { ultimoLog = "foreground: " + e.message }
     cfgs = lista
+    // [LP-O02] Diario, equipos emparejados y rutas del disco (imprime aunque arranque sin red); servidor :9120 si toca.
+    try { Lan.iniciar(this); Lan.sincronizar(this) } catch (e: Exception) { ultimoLog = "lan: " + e.message }
     desactivado = false
     corriendo = true
     activo = true
@@ -163,6 +171,8 @@ class PrintService : Service() {
       }
       val lista = cfgs
       if (lista.isEmpty()) break
+      // [LP-O02] El servidor :9120 como dice el interruptor (barato si no cambio nada).
+      try { Lan.sincronizar(applicationContext) } catch (_: Exception) {}
       // [LP-F3] Busqueda de impresoras al arrancar y cada 15 min, en otro hilo (no frena la impresion).
       if (System.currentTimeMillis() - ultimaBusqueda >= Impresoras.BUSCAR_CADA_MS && !Impresoras.buscando) {
         val primera = ultimaBusqueda == 0L
@@ -225,8 +235,14 @@ class PrintService : Service() {
         // guarda ahi la version); si esto falla (red), se sigue imprimiendo con lo que ya se sabia.
         try { Impresoras.informar(this, cfg, false) } catch (e: RpcError) { if (e.agenteInvalido) throw e } catch (_: Exception) {}
         ultimoLog = "Config " + cfg.prefijo.uppercase() + ": " + st.estaciones.size + " estaciones"
+        // [LP-O02] Rutas a disco, latido <pfx>_agente_lan y movidas de impresora (M3) a corregir en la nube.
+        Lan.cicloConfig(this, cfg)
       }
       val jobs = Agent.tomar(cfg)
+      Lan.ultimoTomarOk = System.currentTimeMillis()
+      Impresoras.app(cfg).desactivado = false
+      // [LP-F2-M1] Vinculos pedidos desde la app (sin PIN): solo con «Imprimir sin internet» encendido, cada 60 s.
+      Lan.cicloVinculos(this, cfg)
       if (st.desactivadoDesde > 0) {
         st.desactivadoDesde = 0L
         st.proximo = 0L
@@ -238,23 +254,38 @@ class PrintService : Service() {
         try {
           // [LP-F3] Destino segun el transporte de la estacion (red, Bluetooth o USB de este equipo).
           val d = Impresoras.destino(cfg, job.optString("estacion"))
-          val texto = Agent.render(job, cfg.ancho, cfg.prefijo, Prefs.getImagen(this))
           val btMac = Prefs.getBtMac(this)
           val ok = "OK " + cfg.prefijo.uppercase() + " " + job.optString("tipo") + " -> "
-          when {
-            d != null && d.imprimible -> { Impresoras.imprimir(this, d, texto); ultimoLog = ok + d.nombre + " (" + d.texto() + ")" }
-            // Respaldo de la 1.6: estacion de red sin IP + impresora Bluetooth general encendida.
-            (d == null || (d.transporte == "red" && d.ip == null)) && Prefs.getBluetooth(this) && btMac.isNotBlank() -> {
-              Impresoras.imprimir(this, Destino("", "Bluetooth general", "bluetooth", null, 9100, btMac, null, "", true), texto)
-              ultimoLog = ok + "Bluetooth"
-            }
-            d != null -> Impresoras.imprimir(this, d, texto) // no imprimible aqui: lanza el error que corresponde
-            else -> throw RuntimeException("SIN_ESTACION: estacion sin IP y sin Bluetooth")
-          }
+          // [LP-O02] Diario anti-duplicado: el mismo papel (payload.jobId|estacion, o el id del trabajo) que ya salio
+          // por la LAN o en una vuelta anterior se marca hecho sin imprimir; uno que quedo a medias (DUDOSO) sale con
+          // sello REIMPRESION. [QA MEDIO-2] El cruce por payload.jobId es solo para COMANDA/PRECUENTA.
+          val (claveD, jobIdD) = Diario.claveDeNube(cfg.prefijo, job)
+          val estJob = if (job.isNull("estacion")) null else job.optString("estacion")
+          val r = Lan.diario(this).procesar(claveD, jobIdD, estJob, cfg.prefijo, "NUBE", job.optString("tipo"),
+            render = { reimp ->
+              val jr = if (reimp) JSONObject(job.toString()).also { j ->
+                (j.optJSONObject("payload") ?: JSONObject().also { j.put("payload", it) }).put("reimpresion", true)
+              } else job
+              Agent.render(jr, cfg.ancho, cfg.prefijo, Prefs.getImagen(this))
+            },
+            enviar = { texto ->
+              when {
+                d != null && d.imprimible -> { Impresoras.imprimir(this, d, texto); ultimoLog = ok + d.nombre + " (" + d.texto() + ")" }
+                // Respaldo de la 1.6: estacion de red sin IP + impresora Bluetooth general encendida.
+                (d == null || (d.transporte == "red" && d.ip == null)) && Prefs.getBluetooth(this) && btMac.isNotBlank() -> {
+                  Impresoras.imprimir(this, Destino("", "Bluetooth general", "bluetooth", null, 9100, btMac, null, "", true), texto)
+                  ultimoLog = ok + "Bluetooth"
+                }
+                d != null -> Impresoras.imprimir(this, d, texto) // no imprimible aqui: lanza el error que corresponde
+                else -> throw RuntimeException("SIN_ESTACION: estacion sin IP y sin Bluetooth")
+              }
+            })
+          if (r.estado == "YA_IMPRESO") ultimoLog = "Repetido " + cfg.prefijo.uppercase() + " " + job.optString("tipo") + ": ese papel ya salio; se marca hecho sin imprimir."
           Agent.marcar(cfg, id, true)
         } catch (e: Exception) {
-          try { Agent.marcar(cfg, id, false, e.message) } catch (_: Exception) {}
-          ultimoLog = "ERR " + cfg.prefijo.uppercase() + " " + id + ": " + e.message
+          val msg = (e as? FalloDiario)?.causa?.message ?: e.message
+          try { Agent.marcar(cfg, id, false, msg) } catch (_: Exception) {}
+          ultimoLog = "ERR " + cfg.prefijo.uppercase() + " " + id + ": " + msg
         }
       }
     } catch (e: RpcError) {
@@ -263,6 +294,7 @@ class PrintService : Service() {
         // con baja frecuencia (solo ESTE vinculo).
         val ahora = System.currentTimeMillis()
         if (st.desactivadoDesde == 0L) st.desactivadoDesde = ahora
+        Impresoras.app(cfg).desactivado = true   // [LP-O02] sus estaciones responden 423 por la LAN
         st.proximo = ahora + esperaDesactivado(st.desactivadoDesde)
         st.forzarConfig = true // al volver, lo primero es releer estaciones
         ultimoLog = Emparejamiento.textoDesactivado(cfg.prefijo, st.desactivadoDesde)
@@ -382,6 +414,7 @@ class PrintService : Service() {
     desactivadoDesde = 0L
     desactivadoPrefijo = ""
     ultimoLog = "Detenido"
+    try { Lan.apagar() } catch (_: Exception) {}   // [LP-O02] cierra el :9120 y sus conexiones
     hilo?.interrupt()
     cancelarReintento()
     if (receptorRegistrado) { try { unregisterReceiver(receptor) } catch (_: Exception) {} }

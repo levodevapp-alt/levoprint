@@ -55,4 +55,22 @@ object Red {
       pool.shutdownNow()
     }
   }
+
+  // [LP-O02] IPv4 privadas de este equipo (Wi-Fi / cable), para el latido agente_lan y la pantalla.
+  fun ipsPropias(ctx: Context): List<String> = LanRed.ipsLan(interfaces(ctx).map { it.first })
+
+  // [LP-F2-M3] Barrido del 9100 (el mismo de buscar) buscando la impresora con esa huella en OTRA IP. Compara
+  // solo el nombre DNS inverso (sin GS I: no se le habla a impresoras ajenas). null si no aparece.
+  fun buscarHuella(ctx: Context, h: Huella, excluir: String): String? {
+    if (h.nombre == null) return null
+    val candidatas = buscar(ctx).mapNotNull { BusquedaLogica.refRed(it.ref)?.first }.filter { it != excluir }
+    if (candidatas.isEmpty()) return null
+    val pool = Executors.newFixedThreadPool(minOf(16, candidatas.size))
+    try {
+      val tareas = candidatas.map { ip -> Callable { if (Huellas.coincide(h, Huella(Huellas.nombreDns(ip)))) ip else null } }
+      return pool.invokeAll(tareas, 15, TimeUnit.SECONDS).firstNotNullOfOrNull { f -> try { f.get() } catch (_: Exception) { null } }
+    } finally {
+      pool.shutdownNow()
+    }
+  }
 }

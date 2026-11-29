@@ -112,8 +112,10 @@ object Bt {
     val sock = dev.createRfcommSocketToServiceRecord(SPP)
     try {
       try { a.cancelDiscovery() } catch (_: SecurityException) {}
-      sock.connect()
-      sock.outputStream.use { it.write(Agent.bytes(texto)); it.flush(); try { Thread.sleep(900) } catch (_: InterruptedException) {} }
+      // [LP-O02] Falla al conectar = no salió nada; falla al escribir = pudo salir (DUDOSO en el diario).
+      try { sock.connect() } catch (e: Exception) { throw ErrorImpresion("IMPRESORA_NO_RESPONDE: Bluetooth " + (e.message ?: ""), dudoso = false, antesDeEnviar = false, e) }
+      try { sock.outputStream.use { it.write(Agent.bytes(texto)); it.flush(); try { Thread.sleep(900) } catch (_: InterruptedException) {} } }
+      catch (e: Exception) { throw ErrorImpresion("ENVIO_CORTADO: Bluetooth " + (e.message ?: ""), dudoso = true, antesDeEnviar = false, e) }
     } finally {
       try { sock.close() } catch (_: Exception) {}
     }

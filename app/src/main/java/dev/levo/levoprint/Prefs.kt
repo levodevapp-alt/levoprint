@@ -137,6 +137,14 @@ object Prefs {
   fun getAvisoVersion(ctx: Context): Int =
     ctx.getSharedPreferences(F, Context.MODE_PRIVATE).getInt("avisoVersion", 0)
 
+  // [LP-O02 · APK] Interruptor «Imprimir sin internet» (servidor :9120). APAGADO por defecto.
+  fun setLan(ctx: Context, on: Boolean) {
+    ctx.getSharedPreferences(F, Context.MODE_PRIVATE).edit().putBoolean("lan", on).apply()
+  }
+
+  fun getLan(ctx: Context): Boolean =
+    ctx.getSharedPreferences(F, Context.MODE_PRIVATE).getBoolean("lan", false)
+
   fun getBtNombre(ctx: Context): String =
     ctx.getSharedPreferences(F, Context.MODE_PRIVATE).getString("btNombre", "") ?: ""
 }

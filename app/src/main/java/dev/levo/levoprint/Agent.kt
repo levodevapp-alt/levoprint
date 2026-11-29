@@ -29,6 +29,10 @@ class RpcError(val fn: String, val http: Int, val pgMensaje: String, cuerpo: Str
   val ausente: Boolean get() = pgCodigo == "PGRST202" || http == 404 || pgMensaje.contains("Could not find the function", ignoreCase = true)
 }
 
+// [LP-O02] Error de impresión con lo que el diario necesita saber: dudoso = pudo haber salido (falló a mitad del
+// envío); antesDeEnviar = no se mandó ni un byte (conexión rechazada o sin respuesta: M3 puede reencontrar la impresora).
+class ErrorImpresion(msg: String, val dudoso: Boolean, val antesDeEnviar: Boolean = false, causa: Throwable? = null) : RuntimeException(msg, causa)
+
 object Agent {
   // [O-23 · QA MEDIO-2] Versión de este APK (= versionName de app/build.gradle.kts; AgentRenderTest lo comprueba).
   // Va en <prefijo>_agente_config (p.version = "apk/1.7.0"): KUTI (kuti_turno_print) solo manda el papel TURNO a un
@@ -36,9 +40,11 @@ object Agent {
   // la consola avisa «Actualiza LevoPrint» a los equipos con menos de apk/1.7.0.
   // [RCA · 25-nov] 1.8.0: los papeles de la cola salen del render comun (RenderComun.kt); el CPE trae «SON: … SOLES».
   // [D8 · 27-nov] 1.9.0: las letras de las apps nuevas llegan del servidor (public.levoprint_apps, Proyectos.kt).
-  const val VERSION = "1.9.0"
+  // [LP-O02 · LP-F2 · 28-nov] 1.10.0: imprimir sin internet por la red del local (:9120, Lan.kt), diario anti-duplicado,
+  // vincular sin PIN (M1), reencontrar la impresora por su huella (M3) y la sección Técnico (M4 base + M6).
+  const val VERSION = "1.10.0"
   // [Re-QA LP-F3] = versionCode de app/build.gradle.kts (AgentRenderTest lo comprueba): el aviso de actualizacion lo compara con LevoPrint.json.
-  const val VERSION_CODE = 16
+  const val VERSION_CODE = 17
   // ESC/POS con codigos de caracter (sin bytes de control crudos en el
   // fuente). Se construye TODO como String de chars 0..255 y se envia en
   // latin1 (ISO-8859-1), igual que el agente .exe (Buffer 'binary').
@@ -193,13 +199,18 @@ object Agent {
   fun bytes(texto: String): ByteArray = texto.toByteArray(Charsets.ISO_8859_1)
 
   // ---- Impresion por TCP (impresora de red ESC/POS :9100) ----
+  // [LP-O02 · LP-F2-M3] El error dice si pudo haber salido: falla al CONECTAR = no salió nada (FALLO; M3 puede buscar
+  // la impresora en otra IP); falla DESPUÉS de conectar = pudo salir (DUDOSO: el diario lo reimprime con sello).
   fun imprimirTcp(ip: String, puerto: Int, texto: String) {
     Socket().use { s ->
-      s.connect(InetSocketAddress(ip, puerto), 5000)
-      s.getOutputStream().use { out ->
-        out.write(bytes(texto))
-        out.flush()
-      }
+      try { s.connect(InetSocketAddress(ip, puerto), 5000) }
+      catch (e: Exception) { throw ErrorImpresion("IMPRESORA_NO_RESPONDE: " + (e.message ?: "sin respuesta"), dudoso = false, antesDeEnviar = true, e) }
+      try {
+        s.getOutputStream().use { out ->
+          out.write(bytes(texto))
+          out.flush()
+        }
+      } catch (e: Exception) { throw ErrorImpresion("ENVIO_CORTADO: " + (e.message ?: "conexion cortada"), dudoso = true, antesDeEnviar = false, e) }
     }
   }
 }
