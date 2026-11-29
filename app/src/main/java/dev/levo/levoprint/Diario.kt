@@ -95,7 +95,7 @@ class Diario(
       val ts = o.opt("ts") as? Number
       if (k == null || e == null || e !in ESTADOS || ts == null) { lineasMalas++; continue }
       val prev = mapa[k]
-      val r: Any = when (val x = o.opt("r")) { true -> true; "rechazado" -> "rechazado"; else -> false }
+      val r: Any = when (o.opt("r")) { true -> true; "rechazado" -> "rechazado"; else -> false }
       mapa[k] = Fila(k, str(o, "j") ?: prev?.j, if (o.has("est")) str(o, "est") else prev?.est, str(o, "p") ?: prev?.p,
         str(o, "o") ?: prev?.o, e, str(o, "t") ?: prev?.t, ts.toLong(), r, (o.opt("n") as? Number)?.toInt() ?: prev?.n ?: 0)
     }
