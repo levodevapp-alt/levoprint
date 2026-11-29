@@ -204,7 +204,7 @@ del local en la base); el cifrado lo hace con la llave del equipo que pidió.
 2. **LevoPrint** (cada 60 s por app, **solo con «Imprimir sin internet» encendido**): `<pfx>_agente_vinculos {device, version, entregas?}`
    → `{ok, pendientes:[{id, ref, nombre, clave_pub}] (máx. 10), revocados:[ref] (máx. 200)}`.
    - Por cada pendiente: crea (o **reemplaza**, misma `ref`) un equipo emparejado con `origen:'nube'`, token de 32 bytes,
-     sha256 en disco, vence a los 90 días sin uso (igual que el del PIN). Cifra el token (texto UTF-8, tal cual) con
+     sha256 en disco, vence a las 24 h sin renovarse (QA MEDIO-2). Cifra el token (texto UTF-8, tal cual) con
      RSA-OAEP SHA-256 (MGF1 SHA-256) y lo manda en la **siguiente llamada** del mismo ciclo:
      `entregas:[{id, cifrado (base64), vence (ISO)}]` o `{id, error:'CLAVE_INVALIDA'}` si la llave no sirve (RSA de 2048 a 4096 bits).
    - `revocados`: refs cuyo **último** vínculo fue revocado por el dueño: se quita ese equipo del LevoPrint (efecto inmediato).
@@ -217,12 +217,31 @@ del local en la base); el cifrado lo hace con la llave del equipo que pidió.
    de esa ref como REVOCADO; en el siguiente latido el LevoPrint quita el equipo). También sigue «Quitar» en la ventana de
    la PC y en la sección Técnico.
 
+Cambios del QA de seguridad (28-nov, GO con cambios):
+- **MEDIO-1:** si el dueño revocó el equipo, una sesión creada **antes** de la revocación recibe `VINCULO_REVOCADO` (una
+  sesión nueva, aprobada otra vez por la caja, sí puede). `revocados` = refs cuya última revocación es posterior a su
+  última entrega a ese agente: un pedido rechazado o vencido no la «olvida».
+- **MEDIO-2:** el token que llega por la nube **vence a las 24 h y no se renueva con el uso** (el del PIN sigue con 90
+  días renovables). El front pide otro solo, 3 h antes de que venza (`porRenovar`, revisión cada 30 min en
+  `LevoPrintVincular`). En el servidor `:9120`, un token de la nube **exige `Origin`** (la app en un navegador siempre lo
+  manda en un pedido entre sitios): sin `Origin` → `403 ORIGEN_REQUERIDO`. El del PIN no lo exige (compatibilidad LP-O02).
+- **BAJO-1:** el pedido queda atado a la **sesión** que lo creó: solo esa sesión lo reemplaza y lo recoge (otra sesión con
+  el mismo device no). Tope de 6 por hora por equipo **y** por sesión.
+- **BAJO-2:** con 50 equipos, se libera el que lleva más tiempo sin usarse, **nunca** un técnico vigente ni uno usado en
+  las últimas 24 h; si no hay a quién, el nuevo se rechaza con `DEMASIADOS_EQUIPOS` (PIN o entrega de la nube).
+- **BAJO-3:** el token técnico **solo** abre `/v1/tecnico/*` (y `/v1/hola`): `/v1/estado`, `/v1/diario`, `/v1/prueba` e
+  `/v1/imprimir` → `403 TOKEN_TECNICO`. `quitar_equipo` quita sin más otro equipo técnico; un equipo de la caja o del
+  mozo (PIN o nube) solo con `{confirmar:true}` (si no, `409 CONFIRMAR`). La pantalla del ERP lo manda tras su modal.
+- **BAJO-6 (pendiente, LP-F2-M8 💡):** un equipo falso en la LAN podría hacerse pasar por LevoPrint ante el front. Mitigado
+  hoy porque el front solo manda su token a las IP que publicó el agente real en la nube y el token sirve solo en ese
+  LevoPrint. Reto firmado en `/v1/hola` (HMAC con un secreto compartido por el latido) para la próxima tanda.
+
 Reglas de la nube (`lp_vinculo`):
-- Un vínculo por (agente, equipo del navegador): `ref` = 16 hex de sha256(empresa:device de la sesión). Pedir otro deja el
-  anterior REEMPLAZADO (sin cifrado) y el LevoPrint reemplaza el token de esa ref.
+- `ref` = 16 hex de sha256(empresa:device de la sesión). Pedir otro desde la misma sesión deja el anterior REEMPLAZADO
+  (sin cifrado) y el LevoPrint reemplaza el token de esa ref.
 - `expira` = 10 min: un PEDIDO o ENTREGADO sin recoger pasa a VENCIDO y se borra su cifrado.
-- Tope: 6 pedidos por equipo por hora y 30 PEDIDO vivos por agente.
-- El cifrado solo se entrega al **mismo equipo** (misma empresa y misma `ref` de la sesión que lo pidió).
+- Tope: 6 pedidos por hora por equipo y por sesión, y 30 PEDIDO vivos por agente.
+- El cifrado solo se entrega a la **misma sesión** que lo pidió (misma empresa, misma `ref` y mismo token de sesión).
 - Filas de más de 120 días se borran en el latido del agente.
 
 ### 12.2 M2 · Pantalla del mozo y del cajero
@@ -261,7 +280,7 @@ plano (sin bloquear la pantalla). Va en las pantallas del mozo y de la caja de K
 | `POST /v1/tecnico/prueba` | `{ref:'ip:puerto'}` o `{estacion, app?}` | `{ok}` · `{ok:false, error:'IMPRESORA_NO_RESPONDE'|'DESTINO_INVALIDO'}` |
 | `POST /v1/tecnico/identificar` | `{ip}` | `{ok, ip, marca:'epson'|'star'|'xprinter'|'generica'|'desconocida', modelo?, web?:'http://ip/', huella?, herramienta:'WEB'|'NINGUNA'}` |
 | `POST /v1/tecnico/cambiar_ip` | `{ip, nueva, mascara?, puerta?}` | ver abajo |
-| `POST /v1/tecnico/quitar_equipo` | `{id}` | `{ok}` |
+| `POST /v1/tecnico/quitar_equipo` | `{id, confirmar?}` | `{ok}` · `409 CONFIRMAR` si es un equipo de caja/mozo sin `confirmar:true` · `404 NO_EXISTE` |
 
 - **`cambiar_ip` (M4, base segura):** valida que `ip` y `nueva` sean IPv4 privadas de la **misma red** que este equipo,
   que `nueva` no sea la de este equipo ni `.0`/`.255`, y que **nadie conteste** en `nueva` (9100 cerrado y sin entrada ARP).
