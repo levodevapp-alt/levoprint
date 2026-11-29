@@ -185,9 +185,11 @@ class ServidorLocal(
   }
 
   // Respuesta de un manejador sin la clave interna "status".
+  // Como servidorLan.js: si el manejador puso "status" en el JSON, ese manda (y no va en el cuerpo).
   private fun deManejador(p: PedidoLan, r: RespLan): RespuestaLan {
+    val st = r.json.optInt("status", 0).takeIf { it in 100..999 } ?: r.status
     r.json.remove("status")
-    return json(p, r.status, r.json)
+    return json(p, st, r.json)
   }
 
   // ---- Lógica de un pedido (pura: la prueban sin sockets). Mismo orden que servidorLan.js. ----
