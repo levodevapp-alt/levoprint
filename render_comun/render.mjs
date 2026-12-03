@@ -358,7 +358,10 @@ export function crearRender ({ app } = {}) {
     if (!t.startsWith(CMD.init)) return t
     if (KUTI) {
       if (!(pl.copia || pl.reimpresion)) return t
-      const sello = CMD.centro + CMD.negritaOn + CMD.grande + '*** COPIA ***\n' + CMD.normal + CMD.negritaOff
+      let sello = CMD.centro + CMD.negritaOn + CMD.grande + '*** COPIA ***\n' + CMD.normal + CMD.negritaOff
+      // [LP-ASIST-2 · 3-dic] El papel que salió por la impresora de RESPALDO (payload.respaldoDe, módulo lp_respaldo)
+      // dice además «REIMPRESION», como en KOMO/KIPU: decisión literal de Luis (puede duplicarse si la principal revive).
+      if (pl.respaldoDe) sello += CMD.negritaOn + '*** REIMPRESION ***\n' + CMD.negritaOff
       return CMD.init + sello + CMD.izq + t.slice(CMD.init.length)
     }
     if (!pl.reimpresion && !pl.atrasada) return t

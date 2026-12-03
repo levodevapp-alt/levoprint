@@ -1,6 +1,6 @@
 // GENERADO por render_comun/sincronizar.mjs desde render_comun/render.mjs (= levodev-modules core/print/render.mjs).
 // NO editar: se reescribe al sincronizar y empaquetar.mjs no arma el .exe si no cuadra con el hash.
-// sha256 de render.mjs (LF): f061ee1942aa21d1e5f6718d21d36eb3122c695def0f766cf2ffa1e33cb23374
+// sha256 de render.mjs (LF): 47789bb92db00974f6feb4ec4f1ddd6bca409fe4e24d3ab0734d97d474d6490c
 'use strict'
 // @ts-nocheck
 // ============================================================
@@ -362,7 +362,10 @@ function crearRender ({ app } = {}) {
     if (!t.startsWith(CMD.init)) return t
     if (KUTI) {
       if (!(pl.copia || pl.reimpresion)) return t
-      const sello = CMD.centro + CMD.negritaOn + CMD.grande + '*** COPIA ***\n' + CMD.normal + CMD.negritaOff
+      let sello = CMD.centro + CMD.negritaOn + CMD.grande + '*** COPIA ***\n' + CMD.normal + CMD.negritaOff
+      // [LP-ASIST-2 · 3-dic] El papel que salió por la impresora de RESPALDO (payload.respaldoDe, módulo lp_respaldo)
+      // dice además «REIMPRESION», como en KOMO/KIPU: decisión literal de Luis (puede duplicarse si la principal revive).
+      if (pl.respaldoDe) sello += CMD.negritaOn + '*** REIMPRESION ***\n' + CMD.negritaOff
       return CMD.init + sello + CMD.izq + t.slice(CMD.init.length)
     }
     if (!pl.reimpresion && !pl.atrasada) return t
@@ -377,5 +380,5 @@ function crearRender ({ app } = {}) {
   return { render, renderBase64, pieMarca }
 }
 
-const RENDER_SHA256 = 'f061ee1942aa21d1e5f6718d21d36eb3122c695def0f766cf2ffa1e33cb23374'
+const RENDER_SHA256 = '47789bb92db00974f6feb4ec4f1ddd6bca409fe4e24d3ab0734d97d474d6490c'
 module.exports = { crearRender, envolver, MAX_FILAS, RENDER_SHA256 }

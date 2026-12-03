@@ -282,7 +282,7 @@ object JsonOrdenado {
 class RenderComun(app: String) {
   companion object {
     /** sha256 (LF) de render_comun/render.mjs con el que este port se comparó (= render_comun/ORIGEN.json). */
-    const val RENDER_SHA256 = "f061ee1942aa21d1e5f6718d21d36eb3122c695def0f766cf2ffa1e33cb23374"
+    const val RENDER_SHA256 = "47789bb92db00974f6feb4ec4f1ddd6bca409fe4e24d3ab0734d97d474d6490c"
     const val MAX_FILAS = 500
     private val APP_VALIDA = Regex("^[A-Z]{2,12}$")
     private const val ESC = "\u001b"
@@ -640,7 +640,11 @@ class RenderComun(app: String) {
     if (!tx.startsWith(INIT)) return tx
     if (KUTI) {
       if (!(t(pl, "copia") || t(pl, "reimpresion"))) return tx
-      return INIT + CENTRO + NEG_ON + GRANDE + "*** COPIA ***\n" + NORMAL + NEG_OFF + IZQ + tx.substring(INIT.length)
+      var sello = CENTRO + NEG_ON + GRANDE + "*** COPIA ***\n" + NORMAL + NEG_OFF
+      // [LP-ASIST-2 · 3-dic] El papel que salió por la impresora de RESPALDO (payload.respaldoDe, módulo lp_respaldo)
+      // dice además «REIMPRESION», como en KOMO/KIPU (mismo orden y bytes que render.mjs).
+      if (t(pl, "respaldoDe")) sello += NEG_ON + "*** REIMPRESION ***\n" + NEG_OFF
+      return INIT + sello + IZQ + tx.substring(INIT.length)
     }
     if (!t(pl, "reimpresion") && !t(pl, "atrasada")) return tx
     var sello = CENTRO

@@ -110,6 +110,19 @@ ok(texto(R.render({ tipo: 'TICKET', payload: { ...nv, copia: true, reimpresion: 
 // [RCA] ATRASADA / REIMPRESION son de la familia pos (KOMO/KIPU/KAMA/KAWA), como en la Edge; KUTI sella COPIA.
 ok(texto(cargar('komo').render({ tipo: 'COMANDA', payload: { mesa: '3', mozo: 'Ana', items: [], atrasada: true, hora: '12:00' } })).startsWith('*** ATRASADA ***'), 'COMANDA atrasada con su sello (KOMO)')
 ok(texto(R.render({ tipo: 'COMANDA', payload: { mesa: '3', mozo: 'Ana', items: [], atrasada: true, reimpresion: true, hora: '12:00' } })).startsWith('*** COPIA ***'), 'KUTI: una reimpresión sale con COPIA (no REIMPRESION)')
+// [LP-ASIST-2 · 3-dic] Papel reenviado a la impresora de RESPALDO (payload.respaldoDe): bajo «COPIA» va
+// «*** REIMPRESION ***» en negrita. Sin respaldoDe el papel queda byte a byte como antes (render.mjs: solo dentro
+// del sello de copia; un respaldoDe sin copia/reimpresion no sella nada).
+{
+  const cop = { ...nv, copia: true, reimpresion: true }
+  const sin = R.render({ tipo: 'TICKET', payload: cop })
+  const con = R.render({ tipo: 'TICKET', payload: { ...cop, respaldoDe: 'Caja 1' } })
+  const SELLO_COPIA = '\x1bE\x01\x1d!\x11*** COPIA ***\n\x1d!\x00\x1bE\x00'
+  ok(texto(con).startsWith('*** COPIA ***\n*** REIMPRESION ***\n') && con === sin.replace(SELLO_COPIA, SELLO_COPIA + '\x1bE\x01*** REIMPRESION ***\n\x1bE\x00'),
+    'TICKET KUTI con respaldoDe: «*** REIMPRESION ***» en negrita bajo COPIA, el resto igual', JSON.stringify(con.slice(0, 80)))
+  ok(sin.includes(SELLO_COPIA) && !sin.includes('REIMPRESION'), 'TICKET KUTI copia sin respaldoDe: sin la línea REIMPRESION', texto(sin))
+  ok(R.render({ tipo: 'TICKET', payload: { ...nv, respaldoDe: 'Caja 1' } }) === R.render({ tipo: 'TICKET', payload: nv }), 'TICKET KUTI con respaldoDe pero sin copia: papel idéntico (sin sello)')
+}
 ok(texto(R.render({ tipo: 'PRUEBA', payload: {} })).includes('PRUEBA LEVOPRINT OK'), 'PRUEBA')
 
 

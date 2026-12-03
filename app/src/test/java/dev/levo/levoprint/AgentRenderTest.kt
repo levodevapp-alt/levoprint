@@ -76,6 +76,20 @@ class AgentRenderTest {
     assertTrue(k, k.contains("CORTE DE CAJA") && k.contains("Ventas (3)") && k.contains("S/ -0.50") && k.contains("-".repeat(32)))
   }
 
+  // [LP-ASIST-2 · 3-dic] Papel reenviado a la impresora de RESPALDO (payload.respaldoDe): bajo «COPIA» va
+  // «*** REIMPRESION ***» en negrita. Sin respaldoDe el papel queda byte a byte como antes (igual que prueba_render.cjs).
+  @Test fun kutiRespaldoReimpresion() {
+    val esc = 27.toChar(); val gs = 29.toChar()
+    val selloCopia = esc + "E" + 1.toChar() + gs + "!" + 17.toChar() + "*** COPIA ***\n" + gs + "!" + 0.toChar() + esc + "E" + 0.toChar()
+    val sin = Agent.render(job("TICKET", o(kuti).put("copia", true).put("reimpresion", true)), 48)
+    val con = Agent.render(job("TICKET", o(kuti).put("copia", true).put("reimpresion", true).put("respaldoDe", "Caja 1")), 48)
+    assertTrue(texto(con), texto(con).startsWith("*** COPIA ***\n*** REIMPRESION ***\n"))
+    assertEquals(sin.replace(selloCopia, selloCopia + esc + "E" + 1.toChar() + "*** REIMPRESION ***\n" + esc + "E" + 0.toChar()), con)
+    assertTrue(texto(sin), sin.contains(selloCopia) && !sin.contains("REIMPRESION"))
+    // respaldoDe sin copia/reimpresion: no hay sello (como render.mjs), papel identico
+    assertEquals(Agent.render(job("TICKET", o(kuti)), 48), Agent.render(job("TICKET", o(kuti).put("respaldoDe", "Caja 1")), 48))
+  }
+
   // [MM3-01 · MM3-P1] Pie de marca: el nombre sale de la configuracion del local (prefijo), si no del payload.
   // Isotipo en 1 bit + "Hecho con <APP> - levodev.app" + lema; ASCII puro; sin ciudades, pais, precios ni gancho.
   @Test fun pieDeMarcaPorApp() {
@@ -184,7 +198,7 @@ class AgentRenderTest {
     val f = listOf(java.io.File("build.gradle.kts"), java.io.File("app/build.gradle.kts")).first { it.exists() }
     val m = Regex("versionName\\s*=\\s*\"([^\"]+)\"").find(f.readText())
     assertEquals(m?.groupValues?.get(1), Agent.VERSION)
-    assertEquals("1.9.0", Agent.VERSION)
+    assertEquals("1.9.1", Agent.VERSION)
     val vc = Regex("versionCode\\s*=\\s*(\\d+)").find(f.readText())
     assertEquals(vc?.groupValues?.get(1)?.toInt(), Agent.VERSION_CODE)
   }

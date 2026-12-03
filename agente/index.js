@@ -1,5 +1,5 @@
 // ============================================================
-// LevoPrint · Agente de impresión v1.17.0 (impresora por estación: red o USB, búsqueda sola; ICBPER en el CPE;
+// LevoPrint · Agente de impresión v1.17.1 (impresora por estación: red o USB, búsqueda sola; ICBPER en el CPE;
 // [D8] 1.17: las letras de las apps nuevas llegan del servidor (public.levoprint_apps), sin publicar otro LevoPrint;
 // [LP-O02] imprimir sin internet por la red del local :9120 con PIN y diario anti-duplicado;
 // [RCA] render local = render común de las Edges, verificado por hash) · LevoDev
@@ -265,7 +265,7 @@ const INTERVALO_MAX_MS = 6000;  // sin trabajo: se espacia de a poco hasta 6 s
 const CONFIG_CADA_MS = (!esExe && parseInt(process.env.LEVO_PRUEBA_CONFIG_MS || '', 10)) || 60000;
 // [O-23 · QA MEDIO-2] Versión de este agente: va en <prefijo>_agente_config (p.version = 'exe/1.13'). KUTI
 // (kuti_turno_print) solo manda el papel TURNO a un local cuyos agentes vivos lo saben dibujar; KOMO/KIPU la ignoran.
-const VERSION_AGENTE = '1.17.0';
+const VERSION_AGENTE = '1.17.1';
 // [RCA · 25-nov] Ancho mínimo 24 (antes 20): el render común (el de la Edge) acota a 24, así que 20–23 imprimía a 24
 // sin decirlo. Quien tenía 20–23 en levoprint.txt pasa a 24 y lo ve escrito (consola y ventana: avisoAncho).
 const ANCHO_MIN = 24, ANCHO_MAX = 100;
