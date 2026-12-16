@@ -37,7 +37,8 @@ object Agent {
   // [RCA · 25-nov] 1.8.0: los papeles de la cola salen del render comun (RenderComun.kt); el CPE trae «SON: … SOLES».
   // [D8 · 27-nov] 1.9.0: las letras de las apps nuevas llegan del servidor (public.levoprint_apps, Proyectos.kt).
   // [LP-ASIST-2 · 3-dic] 1.9.1: el papel reenviado a la impresora de respaldo (KUTI, payload.respaldoDe) dice «REIMPRESION».
-  const val VERSION = "1.9.1"
+  // [tanda 3C · 16-dic] 1.9.2: la cabecera grande (nombre del negocio) sale sin tildes; PRECUENTA con negocio.
+  const val VERSION = "1.9.2"
   // [Re-QA LP-F3] = versionCode de app/build.gradle.kts (AgentRenderTest lo comprueba): el aviso de actualizacion lo compara con LevoPrint.json.
   const val VERSION_CODE = 17
   // ESC/POS con codigos de caracter (sin bytes de control crudos en el
