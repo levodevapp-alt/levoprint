@@ -38,9 +38,10 @@ object Agent {
   // [D8 · 27-nov] 1.9.0: las letras de las apps nuevas llegan del servidor (public.levoprint_apps, Proyectos.kt).
   // [LP-ASIST-2 · 3-dic] 1.9.1: el papel reenviado a la impresora de respaldo (KUTI, payload.respaldoDe) dice «REIMPRESION».
   // [tanda 3C · 16-dic] 1.9.2: la cabecera grande (nombre del negocio) sale sin tildes; PRECUENTA con negocio.
-  const val VERSION = "1.9.2"
+  // [tanda 3D · 16-dic] 1.9.3: todo el papel térmico sin tildes (también el comprobante impreso).
+  const val VERSION = "1.9.3"
   // [Re-QA LP-F3] = versionCode de app/build.gradle.kts (AgentRenderTest lo comprueba): el aviso de actualizacion lo compara con LevoPrint.json.
-  const val VERSION_CODE = 18
+  const val VERSION_CODE = 19
   // ESC/POS con codigos de caracter (sin bytes de control crudos en el
   // fuente). Se construye TODO como String de chars 0..255 y se envia en
   // latin1 (ISO-8859-1), igual que el agente .exe (Buffer 'binary').

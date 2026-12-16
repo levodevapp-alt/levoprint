@@ -9,8 +9,8 @@ android {
     applicationId = "dev.levo.levoprint"
     minSdk = 26
     targetSdk = 34
-    versionCode = 18
-    versionName = "1.9.2"
+    versionCode = 19
+    versionName = "1.9.3"
   }
   // Firma RELEASE de la casa (keystore PKCS12 de LevoDev). En CI llega por
   // secrets (KEYSTORE_B64/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD); sin
