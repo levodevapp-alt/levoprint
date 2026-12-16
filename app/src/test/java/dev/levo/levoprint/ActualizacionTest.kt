@@ -54,6 +54,6 @@ class ActualizacionTest {
   }
 
   @Test fun versionPropiaEsLaDelGradle() {
-    assertEquals(17, Agent.VERSION_CODE)
+    assertEquals(18, Agent.VERSION_CODE)
   }
 }
