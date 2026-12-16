@@ -40,7 +40,7 @@ object Agent {
   // [tanda 3C · 16-dic] 1.9.2: la cabecera grande (nombre del negocio) sale sin tildes; PRECUENTA con negocio.
   const val VERSION = "1.9.2"
   // [Re-QA LP-F3] = versionCode de app/build.gradle.kts (AgentRenderTest lo comprueba): el aviso de actualizacion lo compara con LevoPrint.json.
-  const val VERSION_CODE = 17
+  const val VERSION_CODE = 18
   // ESC/POS con codigos de caracter (sin bytes de control crudos en el
   // fuente). Se construye TODO como String de chars 0..255 y se envia en
   // latin1 (ISO-8859-1), igual que el agente .exe (Buffer 'binary').
