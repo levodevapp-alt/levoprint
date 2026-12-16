@@ -181,7 +181,7 @@ class AgentRenderTest {
     assertTrue(c, c.startsWith("*** COPIA ***") && c.contains("TURNO SIN CITA"))
     // el numero grande solo lleva ASCII visible y cabe en triple (32 columnas -> 10)
     val largo = texto(Agent.render(job("TURNO", prov.put("provisional", "ZZZZ-9999·xx")), 32, "kuti"))
-    assertTrue(largo, largo.contains("\nZZZZ-9999x\n"))
+    assertTrue(largo, largo.contains("\nZZZZ-9999.\n"))
   }
 
   // [QA BAJO] un negocio largo va en doble ancho: se corta a la mitad de las columnas

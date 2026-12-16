@@ -184,6 +184,41 @@ object Js {
     for (c in s) b.append(if (c.code > 0xFF) '?' else c)
     return b.toString()
   }
+
+  // [TERMICA-TILDES completo · 16-dic, Luis T3C-1 (a)] TODO el papel sin tildes, como render.mjs: cada texto del payload
+  // pasa a ASCII antes de dibujar, una unidad UTF-16 por un carácter (mismo largo y mismos cortes); qr, hash y url
+  // quedan intactos (el QR y el hash del CPE salen idénticos). LA MISMA tabla que render.mjs (la compara
+  // levodev-modules tools/ensayos/termica_tildes/probar.mjs --kotlin).
+  const val TILDES_DE = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýÿ\u00a0¡¢£¥¦§¨©ª«¬\u00ad®¯°±²³´µ¶·¸¹º»¿ŒœŠšŽžŸ‘’‚‛′“”„‟″‐‑‒–—―−…•\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+  const val TILDES_A = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYsaaaaaaaceeeeiiiidnooooo/ouuuuyy !cLY|S\"Ca\"--R-o+23'uP.,1o\"?OoSsZzY'''''\"\"\"\"\"-------..                  "
+  private val TILDE_MAPA: Map<Char, Char> = TILDES_DE.indices.associate { TILDES_DE[it] to TILDES_A[it] }
+  private val INTACTOS = setOf("qr", "hash", "url")
+  fun aAscii(s: String): String {
+    val t = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC)
+    val o = StringBuilder(t.length)
+    for (ch in t) {
+      val c = ch.code
+      if (c < 0x80) o.append(ch)
+      else if (c in 0x300..0x36f) continue // marca suelta: se cae
+      else {
+        // fuera de la tabla: la letra base si la descomposición empieza por una letra ASCII; si no, «?»
+        val m = TILDE_MAPA[ch]
+        if (m != null) o.append(m)
+        else {
+          val d = java.text.Normalizer.normalize(ch.toString(), java.text.Normalizer.Form.NFD)
+          val b = if (d.isEmpty()) 0 else d[0].code
+          o.append(if (b > 0x20 && b < 0x7f) b.toChar() else '?')
+        }
+      }
+    }
+    return o.toString()
+  }
+  fun sinTildes(v: Any?, k: String? = null): Any? = when (v) {
+    is String -> if (k != null && k in INTACTOS) v else aAscii(v)
+    is List<*> -> v.map { sinTildes(it) }
+    is Map<*, *> -> LinkedHashMap<String, Any?>().also { o -> for ((kk, x) in v) o[kk.toString()] = sinTildes(x, kk.toString()) }
+    else -> v
+  }
 }
 
 /** Lector JSON que conserva el orden de las claves (JSON.parse de JS: números como Double). */
@@ -282,7 +317,7 @@ object JsonOrdenado {
 class RenderComun(app: String) {
   companion object {
     /** sha256 (LF) de render_comun/render.mjs con el que este port se comparó (= render_comun/ORIGEN.json). */
-    const val RENDER_SHA256 = "cdcfbbf20381a1767e52ea0b3534977e25d79de0713bc2d77d1321e5ce33590b"
+    const val RENDER_SHA256 = "d9d94f8fcc892aec6346d0bdab9d5ee8cde0ae4cf5bfbeb5f889ed1359d63584"
     const val MAX_FILAS = 500
     private val APP_VALIDA = Regex("^[A-Z]{2,12}$")
     private const val ESC = "\u001b"
@@ -468,7 +503,7 @@ class RenderComun(app: String) {
     val b = StringBuilder(INIT + CENTRO + NEG_ON + GRANDE + Js.str(Js.or(g(pl, "titulo"), "")) + "\n" + NORMAL + NEG_OFF)
     b.append(FONT0 + Js.str(Js.or(g(pl, "sub"), if (KUTI) "Escanea nuestra carta de servicios" else "Escanea nuestro catalogo")) + "\n\n")
     if (t(pl, "url")) b.append(qrEscPos(g(pl, "url"), 8) + "\n")
-    b.append(FONT0 + Js.str(Js.or(g(pl, "url"), "")) + "\n")
+    b.append(FONT0 + (if (t(pl, "url")) Js.aAscii(Js.str(g(pl, "url"))) else "") + "\n")
     b.append(firma(pl) + CORTE)
     return b.toString()
   }
@@ -630,7 +665,7 @@ class RenderComun(app: String) {
     val p = Js.parseInt10(Js.str(Js.or(ancho, "48")))
     ANCHO = Math.min(80.0, Math.max(24.0, if (Js.truthy(p)) p else 48.0)).toInt()
     IMAGEN = imagen != false
-    val pl: Any? = Js.or(payload, LinkedHashMap<String, Any?>())
+    val pl: Any? = Js.sinTildes(Js.or(payload, LinkedHashMap<String, Any?>()))
     val tx = renderBase(Js.str(Js.or(tipo, "")), pl)
     return Js.latin1(sellar(tx, pl))
   }

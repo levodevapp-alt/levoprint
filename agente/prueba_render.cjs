@@ -62,7 +62,7 @@ R.setAncho(48)
 ok(texto(R.render({ tipo: 'TURNO', payload: { ...def, delante: 0 } })).includes('Es el siguiente en la cola.') && texto(R.render({ tipo: 'TURNO', payload: { ...def, delante: 1 } })).includes('Hay 1 persona delante.'), 'TURNO: 0 y 1 delante')
 ok(!/siguiente|delante\./.test(texto(R.render({ tipo: 'TURNO', payload: { ...def, delante: 'x' } }))), 'TURNO: un «delante» que no es número no dice nada')
 R.setAncho(32)
-ok(texto(R.render({ tipo: 'TURNO', payload: { ...prov, provisional: 'ZZZZ-9999·xx' } })).includes('\nZZZZ-9999x\n'), 'TURNO: el número grande solo lleva ASCII visible y cabe en triple (32 columnas → 10)')
+ok(texto(R.render({ tipo: 'TURNO', payload: { ...prov, provisional: 'ZZZZ-9999·xx' } })).includes('\nZZZZ-9999.\n'), 'TURNO: el número grande solo lleva ASCII visible y cabe en triple (32 columnas → 10; [TERMICA-TILDES 3D] el «·» ya llega como «.»)')
 
 // ---------- pie de marca (MM3-01 · MM3-P1) ----------
 const pieTxt = (ap, an) => 'Hecho con ' + ap + ' - levodev.app\n' + (an >= 40 ? LEMA48 : LEMA32)

@@ -1,6 +1,6 @@
 // GENERADO por render_comun/sincronizar.mjs desde render_comun/render.mjs (= levodev-modules core/print/render.mjs).
 // NO editar: se reescribe al sincronizar y empaquetar.mjs no arma el .exe si no cuadra con el hash.
-// sha256 de render.mjs (LF): cdcfbbf20381a1767e52ea0b3534977e25d79de0713bc2d77d1321e5ce33590b
+// sha256 de render.mjs (LF): d9d94f8fcc892aec6346d0bdab9d5ee8cde0ae4cf5bfbeb5f889ed1359d63584
 'use strict'
 // @ts-nocheck
 // ============================================================
@@ -58,10 +58,40 @@ function qrEscPos (texto, tam = 5) {
 const fmtCant = (n) => (Number(n) % 1 === 0 ? String(Number(n)) : Number(n).toFixed(3))
 // [TERMICA-TILDES · 16-dic] La impresora no recibe tabla de letras (ESC t): con la de fábrica (PC437 en la mayoría) una
 // Í o una Ñ en latin1 salen como otro signo. La CABECERA GRANDE (nombre del negocio) y el negocio del CIERRE van en
-// mayúsculas sin tilde: Á→A … Ñ→N, Ç→C (la Ü también). El resto del papel (ítems, cliente, CPE) NO cambia: fijar la tabla
-// de letras para todo el papel es una decisión aparte (pendiente de Luis: se prueba en una impresora real).
+// mayúsculas sin tilde: Á→A … Ñ→N, Ç→C (la Ü también). Desde la tanda 3D todo el papel va sin tildes (abajo).
 const SIN_TILDE = { 'Á': 'A', 'À': 'A', 'Â': 'A', 'Ä': 'A', 'Ã': 'A', 'É': 'E', 'È': 'E', 'Ê': 'E', 'Ë': 'E', 'Í': 'I', 'Ì': 'I', 'Î': 'I', 'Ï': 'I', 'Ó': 'O', 'Ò': 'O', 'Ô': 'O', 'Ö': 'O', 'Õ': 'O', 'Ú': 'U', 'Ù': 'U', 'Û': 'U', 'Ü': 'U', 'Ñ': 'N', 'Ç': 'C' }
 const mayus = (s) => s.toUpperCase().replace(/[ÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇ]/g, (x) => SIN_TILDE[x]).replace(/[^\x00-\xff]/g, '?')
+// [TERMICA-TILDES completo · 16-dic, Luis T3C-1 (a)] TODO el papel térmico sin tildes: cada texto del payload (ítems,
+// cliente, razón social, notas, mozo, local…) pasa a ASCII ANTES de dibujar, una letra por otra (á→a, Ñ→N, ¿→?, º→o,
+// «»→", —→-, espacios raros → espacio): mismo largo, mismos cortes de línea, mismos montos. NO se tocan qr, hash ni url
+// (el QR y el hash del CPE salen idénticos; la url se imprime en ASCII pero el QR lleva la original). Lo que no tiene
+// equivalente sale «?» como antes. El XML, el PDF y el hash del CPE no pasan por aquí: no cambian.
+// Tabla única (DE[i] → A[i]); el port Kotlin de LevoPrint (RenderComun.kt) lleva LAS MISMAS dos cadenas.
+const TILDES_DE = 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýÿ\u00a0¡¢£¥¦§¨©ª«¬\u00ad®¯°±²³´µ¶·¸¹º»¿ŒœŠšŽžŸ‘’‚‛′“”„‟″‐‑‒–—―−…•\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
+const TILDES_A = 'AAAAAAACEEEEIIIIDNOOOOOxOUUUUYsaaaaaaaceeeeiiiidnooooo/ouuuuyy !cLY|S"Ca"--R-o+23\'uP.,1o"?OoSsZzY\'\'\'\'\'"""""-------..                  '
+const TILDE_MAPA = new Map([...TILDES_DE].map((c, i) => [c, TILDES_A[i]]))
+function aAscii (s) {
+  const t = String(s).normalize('NFC')
+  let o = ''
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i)
+    if (c < 0x80) o += t[i]
+    else if (c >= 0x300 && c <= 0x36f) continue // marca suelta (tilde que no se pudo componer): se cae
+    else {
+      // fuera de la tabla: la letra base si la descomposición empieza por una letra ASCII (ẽ→e, Ō→O); si no, «?»
+      const m = TILDE_MAPA.get(t[i]); const b = m ? 0 : t[i].normalize('NFD').charCodeAt(0)
+      o += m || (b > 0x20 && b < 0x7f ? String.fromCharCode(b) : '?')
+    }
+  }
+  return o
+}
+const INTACTOS = new Set(['qr', 'hash', 'url'])
+function sinTildes (v, k) {
+  if (typeof v === 'string') return INTACTOS.has(k) ? v : aAscii(v)
+  if (Array.isArray(v)) return v.map((x) => sinTildes(x))
+  if (v && typeof v === 'object') { const o = {}; for (const [kk, x] of Object.entries(v)) o[kk] = sinTildes(x, kk); return o }
+  return v
+}
 
 const U_ = ['', 'UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE']
 const D_ = ['', '', '', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA']
@@ -196,7 +226,7 @@ function crearRender ({ app } = {}) {
     let t = CMD.init + CMD.centro + CMD.negritaOn + CMD.grande + (pl.titulo || '') + '\n' + CMD.normal + CMD.negritaOff
     t += '\x1b\x21\x00' + (pl.sub || (KUTI ? 'Escanea nuestra carta de servicios' : 'Escanea nuestro catalogo')) + '\n\n'
     if (pl.url) t += qrEscPos(pl.url, 8) + '\n'
-    t += '\x1b\x21\x00' + (pl.url || '') + '\n'
+    t += '\x1b\x21\x00' + (pl.url ? aAscii(pl.url) : '') + '\n'
     t += firma(pl) + CMD.corte
     return t
   }
@@ -363,7 +393,7 @@ function crearRender ({ app } = {}) {
   function render (tipo, payload, ancho, imagen) {
     ANCHO = Math.min(80, Math.max(24, parseInt(String(ancho || '48'), 10) || 48))
     IMAGEN = imagen !== false
-    const pl = payload || {}
+    const pl = sinTildes(payload || {})
     const t = renderBase(String(tipo || ''), pl)
     if (!t.startsWith(CMD.init)) return t
     if (KUTI) {
@@ -386,5 +416,5 @@ function crearRender ({ app } = {}) {
   return { render, renderBase64, pieMarca }
 }
 
-const RENDER_SHA256 = 'cdcfbbf20381a1767e52ea0b3534977e25d79de0713bc2d77d1321e5ce33590b'
+const RENDER_SHA256 = 'd9d94f8fcc892aec6346d0bdab9d5ee8cde0ae4cf5bfbeb5f889ed1359d63584'
 module.exports = { crearRender, envolver, MAX_FILAS, RENDER_SHA256 }
