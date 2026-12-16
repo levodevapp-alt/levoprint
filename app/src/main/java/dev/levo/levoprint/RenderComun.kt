@@ -282,7 +282,7 @@ object JsonOrdenado {
 class RenderComun(app: String) {
   companion object {
     /** sha256 (LF) de render_comun/render.mjs con el que este port se comparó (= render_comun/ORIGEN.json). */
-    const val RENDER_SHA256 = "47789bb92db00974f6feb4ec4f1ddd6bca409fe4e24d3ab0734d97d474d6490c"
+    const val RENDER_SHA256 = "cdcfbbf20381a1767e52ea0b3534977e25d79de0713bc2d77d1321e5ce33590b"
     const val MAX_FILAS = 500
     private val APP_VALIDA = Regex("^[A-Z]{2,12}$")
     private const val ESC = "\u001b"
@@ -340,7 +340,9 @@ class RenderComun(app: String) {
       return t.ifEmpty { "COMPROBANTE" }
     }
     private fun fmtCant(v: Any?): String { val n = Js.num(v); return if (n % 1.0 == 0.0) Js.numStr(n) else Js.toFixed(n, 3) }
-    private fun mayus(s: String): String = Js.latin1(s.uppercase())
+    // [TERMICA-TILDES · 16-dic] Cabecera grande y negocio del CIERRE sin tildes (Á→A … Ñ→N, Ç→C), como render.mjs
+    private val SIN_TILDE = mapOf('Á' to 'A', 'À' to 'A', 'Â' to 'A', 'Ä' to 'A', 'Ã' to 'A', 'É' to 'E', 'È' to 'E', 'Ê' to 'E', 'Ë' to 'E', 'Í' to 'I', 'Ì' to 'I', 'Î' to 'I', 'Ï' to 'I', 'Ó' to 'O', 'Ò' to 'O', 'Ô' to 'O', 'Ö' to 'O', 'Õ' to 'O', 'Ú' to 'U', 'Ù' to 'U', 'Û' to 'U', 'Ü' to 'U', 'Ñ' to 'N', 'Ç' to 'C')
+    private fun mayus(s: String): String = Js.latin1(s.uppercase().map { SIN_TILDE[it] ?: it }.joinToString(""))
     private fun qrEscPos(texto: Any?, tam: Int = 5): String {
       val data = Js.utf8(Js.str(Js.or(texto, "")))
       val len = data.size + 3
@@ -447,7 +449,8 @@ class RenderComun(app: String) {
     return b.toString()
   }
   private fun renderPrecuenta(pl: Any?): String {
-    val b = StringBuilder(INIT + CENTRO + GRANDE + "PRECUENTA\n" + NORMAL)
+    // [PAPELES-ESTANDAR · 16-dic] la marca del cliente arriba, como el TICKET
+    val b = StringBuilder(INIT + CENTRO + (if (t(pl, "negocio")) negocioGrande(g(pl, "negocio")) else "") + GRANDE + "PRECUENTA\n" + NORMAL)
     b.append("MESA " + Js.str(g(pl, "mesa")) + "\n")
     val cuenta = g(pl, "cuenta")
     if (Js.truthy(cuenta) && t(cuenta, "de")) b.append(NEG_ON + "CUENTA " + Js.str(g(cuenta, "n")) + " de " + Js.str(g(cuenta, "de")) + "\n" + NEG_OFF)
@@ -522,7 +525,7 @@ class RenderComun(app: String) {
   }
   private fun renderCierre(pl: Any?): String {
     val b = StringBuilder(INIT + CENTRO)
-    if (t(pl, "negocio")) b.append(NEG_ON + Js.str(g(pl, "negocio")).uppercase() + "\n" + NEG_OFF)
+    if (t(pl, "negocio")) b.append(NEG_ON + mayus(Js.str(g(pl, "negocio"))) + "\n" + NEG_OFF)
     b.append(GRANDE + "CORTE DE CAJA\n" + NORMAL + IZQ + linea("="))
     for (l in lista(g(pl, "lineas"))) {
       if (Js.truthy(l) && t(l, "sep")) { b.append(linea(Js.str(g(l, "sep")).take(1).ifEmpty { "-" })); continue }

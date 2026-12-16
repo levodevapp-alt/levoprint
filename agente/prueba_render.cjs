@@ -47,12 +47,12 @@ const prov = { ...def, definitivo: false, numero: 'A-07', provisional: 'A-07', n
 for (const an of [48, 32]) {
   R.setAncho(an)
   const crudo = R.render({ tipo: 'TURNO', payload: def }); const t = texto(crudo)
-  ok(t.includes('BARBERÍA DEMO') && t.includes('Sede Centro') && t.includes('TURNO SIN CITA') && t.includes('Tu numero\n15\n') && crudo.includes('\x1d!\x22' + '15\n'), `TURNO ${an}: definitivo con el número de la cola en triple alto`, t)
+  ok(t.includes('BARBERIA DEMO') && !t.includes('BARBERÍA') && t.includes('Sede Centro') && t.includes('TURNO SIN CITA') && t.includes('Tu numero\n15\n') && crudo.includes('\x1d!\x22' + '15\n'), `TURNO ${an}: definitivo con el número de la cola en triple alto`, t)
   ok(t.includes('Carlos P.\nCon Jorge\n04/11/2026 10:05\n') && t.includes('Hay 2 personas delante.') && t.includes('Hecho con KUTI - levodev.app'), `TURNO ${an}: nombre, con quién, hora, cuántos delante y pie`, t)
   // [QA BAJO] sin punto ciego: ninguna línea pasa del ancho y el negocio (doble ancho) tampoco
   ok(t.split('\n').every((l) => l.length <= an) && t.split('\n')[0].length * 2 <= an, `TURNO ${an}: ninguna línea pasa del ancho`, t)
   const largo = texto(R.render({ tipo: 'TURNO', payload: { ...def, negocio: 'Barbería y Spa Los Hermanos del Centro Histórico' } })).split('\n')[0]
-  ok(largo.length <= Math.floor(an / 2) && largo.startsWith('BARBERÍA Y SPA'), `TURNO ${an}: un negocio largo (doble ancho) se corta a la mitad de las columnas`, largo)
+  ok(largo.length <= Math.floor(an / 2) && largo.startsWith('BARBERIA Y SPA'), `TURNO ${an}: un negocio largo (doble ancho) se corta a la mitad de las columnas`, largo)
   ok(ascii(t.slice(t.indexOf('TURNO SIN CITA')).replace(/Carlos P\.|Jorge/g, '')), `TURNO ${an}: lo fijo y el pie en ASCII puro`)
   const p = texto(R.render({ tipo: 'TURNO', payload: prov }))
   ok(p.includes('Tu numero provisional\nA-07\n') && p.replace(/\n/g, ' ').includes('se tomo sin internet') && p.includes('\n15 - A-07 (el 15 es un ejemplo)\n') && !p.includes('Con ') && !p.includes('null') && !p.includes('delante'), `TURNO ${an}: provisional con su explicación, sin nombre ni profesional`, p)
@@ -140,7 +140,8 @@ for (const ancho of [48, 32]) {
       const mitad = Math.floor(ancho / 2)
       const bien = lineas.every((l) => (/\x1d!\x11/.test(l) ? plano(l).replace(/\x1d!./g, '').length <= mitad : plano(l).replace(/\x1d!./g, '').length <= ancho))
       const sinEspacios = plano(cab).replace(/\x1d!./g, '').replace(/[\s]/g, '')
-      const esperado = negocio.toUpperCase().replace(/\s/g, '')
+      // [TERMICA-TILDES · 16-dic] la cabecera grande sale en mayúsculas SIN tilde (render común)
+      const esperado = negocio.toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s/g, '')
       ok(sinEspacios.includes(esperado) && bien, tipo + ' ' + ancho + ': «' + negocio.slice(0, 22) + '…» en doble ancho entero, sin perder un carácter y sin pasar del ancho', cab)
     }
   }

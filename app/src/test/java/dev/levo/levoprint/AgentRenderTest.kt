@@ -58,7 +58,7 @@ class AgentRenderTest {
   @Test fun kutiNotaDeVenta() {
     for (ancho in listOf(32, 48)) {
       val t = texto(Agent.render(job("TICKET", o(kuti)), ancho))
-      assertTrue(t, t.contains("BARBERÍA DEMO") && t.contains("NOTA DE VENTA") && t.contains("\nNV01-00000042\n"))
+      assertTrue(t, t.contains("BARBERIA DEMO") && t.contains("NOTA DE VENTA") && t.contains("\nNV01-00000042\n"))
       assertTrue(t, t.contains("Atendio: Jorge, Luis") && !t.contains("Cliente:") && !t.contains("MESA") && !t.contains("Mozo") && !t.contains("null"))
       assertTrue(t, t.contains("1 Perfilado") && t.contains("   - Jorge") && t.contains("   - Luis") && t.contains("S/ -5.01") && t.contains("S/ 20.02"))
       assertTrue(t, t.contains("S/ 28.01") && t.contains("PROPINAS (aparte, no suman al total)") && t.contains("Luis (Yape)") && t.contains("S/ 5.00"))
@@ -121,7 +121,7 @@ class AgentRenderTest {
     }
     // el ticket es del negocio: su nombre va arriba y la marca al pie (KOMO/KIPU del APK no imprimen negocio, congelado desde canje-v3)
     val tk = texto(Agent.render(job("TICKET", o(kuti)), 48, "kuti"))
-    assertTrue(tk, tk.indexOf("BARBERÍA DEMO") in 0 until tk.indexOf("Hecho con KUTI"))
+    assertTrue(tk, tk.indexOf("BARBERIA DEMO") in 0 until tk.indexOf("Hecho con KUTI"))
     val p = Agent.render(job("PRUEBA", o("""{"app":"KUTI"}""")), 32)
     assertTrue(p, texto(p).contains("Hecho con KUTI - levodev.app"))
   }
@@ -150,7 +150,7 @@ class AgentRenderTest {
     for (ancho in listOf(32, 48)) {
       val crudo = Agent.render(job("TURNO", o(turnoDef)), ancho, "kuti")
       val t = texto(crudo)
-      assertTrue(t, t.contains("BARBERÍA DEMO") && t.contains("Sede Centro") && t.contains("TURNO SIN CITA") && t.contains("Tu numero\n15\n"))
+      assertTrue(t, t.contains("BARBERIA DEMO") && t.contains("Sede Centro") && t.contains("TURNO SIN CITA") && t.contains("Tu numero\n15\n"))
       // triple alto (GS ! 0x22) para el numero
       assertTrue(crudo, crudo.contains(29.toChar() + "!" + 34.toChar() + "15\n"))
       assertTrue(t, t.contains("Carlos P.\nCon Jorge\n04/11/2026 10:05\n") && t.contains("Hay 2 personas delante.") && !t.contains("null") && !t.contains("COPIA"))
@@ -189,7 +189,7 @@ class AgentRenderTest {
     for (ancho in listOf(32, 48)) {
       val pl = o(turnoDef).put("negocio", "Barbería y Spa Los Hermanos del Centro Histórico")
       val primera = texto(Agent.render(job("TURNO", pl), ancho, "kuti")).split("\n")[0]
-      assertTrue(primera, primera.length <= ancho / 2 && primera.startsWith("BARBERÍA Y SPA"))
+      assertTrue(primera, primera.length <= ancho / 2 && primera.startsWith("BARBERIA Y SPA"))
     }
   }
 
@@ -268,7 +268,7 @@ class AgentRenderTest {
       val limpia = { l: String -> l.replace(Regex("\u001b@|\u001b[aEJ!][\\s\\S]|\u001d![\\s\\S]"), "") }
       assertTrue(cab, lineas.all { l -> limpia(l).length <= (if (l.contains(grande)) ancho / 2 else ancho) })
       val plano = lineas.joinToString("") { limpia(it) }.replace(Regex("\\s"), "")
-      assertTrue("$tipo $ancho: $cab", plano.contains(neg.uppercase().replace(Regex("\\s"), "")))
+      assertTrue("$tipo $ancho: $cab", plano.contains(java.text.Normalizer.normalize(neg.uppercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}"), "").replace(Regex("\\s"), "")))
     }
   }
 

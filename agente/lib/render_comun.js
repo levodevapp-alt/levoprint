@@ -1,6 +1,6 @@
 // GENERADO por render_comun/sincronizar.mjs desde render_comun/render.mjs (= levodev-modules core/print/render.mjs).
 // NO editar: se reescribe al sincronizar y empaquetar.mjs no arma el .exe si no cuadra con el hash.
-// sha256 de render.mjs (LF): 47789bb92db00974f6feb4ec4f1ddd6bca409fe4e24d3ab0734d97d474d6490c
+// sha256 de render.mjs (LF): cdcfbbf20381a1767e52ea0b3534977e25d79de0713bc2d77d1321e5ce33590b
 'use strict'
 // @ts-nocheck
 // ============================================================
@@ -56,7 +56,12 @@ function qrEscPos (texto, tam = 5) {
     GS + '(k\x03\x00\x31\x51\x30'
 }
 const fmtCant = (n) => (Number(n) % 1 === 0 ? String(Number(n)) : Number(n).toFixed(3))
-const mayus = (s) => s.toUpperCase().replace(/[^\x00-\xff]/g, '?')
+// [TERMICA-TILDES · 16-dic] La impresora no recibe tabla de letras (ESC t): con la de fábrica (PC437 en la mayoría) una
+// Í o una Ñ en latin1 salen como otro signo. La CABECERA GRANDE (nombre del negocio) y el negocio del CIERRE van en
+// mayúsculas sin tilde: Á→A … Ñ→N, Ç→C (la Ü también). El resto del papel (ítems, cliente, CPE) NO cambia: fijar la tabla
+// de letras para todo el papel es una decisión aparte (pendiente de Luis: se prueba en una impresora real).
+const SIN_TILDE = { 'Á': 'A', 'À': 'A', 'Â': 'A', 'Ä': 'A', 'Ã': 'A', 'É': 'E', 'È': 'E', 'Ê': 'E', 'Ë': 'E', 'Í': 'I', 'Ì': 'I', 'Î': 'I', 'Ï': 'I', 'Ó': 'O', 'Ò': 'O', 'Ô': 'O', 'Ö': 'O', 'Õ': 'O', 'Ú': 'U', 'Ù': 'U', 'Û': 'U', 'Ü': 'U', 'Ñ': 'N', 'Ç': 'C' }
+const mayus = (s) => s.toUpperCase().replace(/[ÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇ]/g, (x) => SIN_TILDE[x]).replace(/[^\x00-\xff]/g, '?')
 
 const U_ = ['', 'UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE']
 const D_ = ['', '', '', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA']
@@ -173,7 +178,8 @@ function crearRender ({ app } = {}) {
     return t
   }
   function renderPrecuenta (pl) {
-    let t = CMD.init + CMD.centro + CMD.grande + 'PRECUENTA\n' + CMD.normal
+    // [PAPELES-ESTANDAR · 16-dic] La marca del cliente arriba, como el TICKET (KOMO ya manda negocio desde komo_ticket_negocio)
+    let t = CMD.init + CMD.centro + (pl.negocio ? negocioGrande(pl.negocio) : '') + CMD.grande + 'PRECUENTA\n' + CMD.normal
     t += `MESA ${pl.mesa}\n`
     if (pl.cuenta && pl.cuenta.de) t += CMD.negritaOn + `CUENTA ${pl.cuenta.n} de ${pl.cuenta.de}\n` + CMD.negritaOff
     t += CMD.izq + linea('=')
@@ -251,7 +257,7 @@ function crearRender ({ app } = {}) {
   }
   function renderCierre (pl) {
     let t = CMD.init + CMD.centro
-    if (pl.negocio) t += CMD.negritaOn + String(pl.negocio).toUpperCase() + '\n' + CMD.negritaOff
+    if (pl.negocio) t += CMD.negritaOn + mayus(String(pl.negocio)) + '\n' + CMD.negritaOff
     t += CMD.grande + 'CORTE DE CAJA\n' + CMD.normal + CMD.izq + linea('=')
     for (const l of lista(pl.lineas)) {
       if (l && l.sep) { t += linea(String(l.sep).slice(0, 1) || '-'); continue }
@@ -380,5 +386,5 @@ function crearRender ({ app } = {}) {
   return { render, renderBase64, pieMarca }
 }
 
-const RENDER_SHA256 = '47789bb92db00974f6feb4ec4f1ddd6bca409fe4e24d3ab0734d97d474d6490c'
+const RENDER_SHA256 = 'cdcfbbf20381a1767e52ea0b3534977e25d79de0713bc2d77d1321e5ce33590b'
 module.exports = { crearRender, envolver, MAX_FILAS, RENDER_SHA256 }

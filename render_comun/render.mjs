@@ -52,7 +52,12 @@ function qrEscPos (texto, tam = 5) {
     GS + '(k\x03\x00\x31\x51\x30'
 }
 const fmtCant = (n) => (Number(n) % 1 === 0 ? String(Number(n)) : Number(n).toFixed(3))
-const mayus = (s) => s.toUpperCase().replace(/[^\x00-\xff]/g, '?')
+// [TERMICA-TILDES · 16-dic] La impresora no recibe tabla de letras (ESC t): con la de fábrica (PC437 en la mayoría) una
+// Í o una Ñ en latin1 salen como otro signo. La CABECERA GRANDE (nombre del negocio) y el negocio del CIERRE van en
+// mayúsculas sin tilde: Á→A … Ñ→N, Ç→C (la Ü también). El resto del papel (ítems, cliente, CPE) NO cambia: fijar la tabla
+// de letras para todo el papel es una decisión aparte (pendiente de Luis: se prueba en una impresora real).
+const SIN_TILDE = { 'Á': 'A', 'À': 'A', 'Â': 'A', 'Ä': 'A', 'Ã': 'A', 'É': 'E', 'È': 'E', 'Ê': 'E', 'Ë': 'E', 'Í': 'I', 'Ì': 'I', 'Î': 'I', 'Ï': 'I', 'Ó': 'O', 'Ò': 'O', 'Ô': 'O', 'Ö': 'O', 'Õ': 'O', 'Ú': 'U', 'Ù': 'U', 'Û': 'U', 'Ü': 'U', 'Ñ': 'N', 'Ç': 'C' }
+const mayus = (s) => s.toUpperCase().replace(/[ÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔÖÕÚÙÛÜÑÇ]/g, (x) => SIN_TILDE[x]).replace(/[^\x00-\xff]/g, '?')
 
 const U_ = ['', 'UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISEIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE']
 const D_ = ['', '', '', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA']
@@ -169,7 +174,8 @@ export function crearRender ({ app } = {}) {
     return t
   }
   function renderPrecuenta (pl) {
-    let t = CMD.init + CMD.centro + CMD.grande + 'PRECUENTA\n' + CMD.normal
+    // [PAPELES-ESTANDAR · 16-dic] La marca del cliente arriba, como el TICKET (KOMO ya manda negocio desde komo_ticket_negocio)
+    let t = CMD.init + CMD.centro + (pl.negocio ? negocioGrande(pl.negocio) : '') + CMD.grande + 'PRECUENTA\n' + CMD.normal
     t += `MESA ${pl.mesa}\n`
     if (pl.cuenta && pl.cuenta.de) t += CMD.negritaOn + `CUENTA ${pl.cuenta.n} de ${pl.cuenta.de}\n` + CMD.negritaOff
     t += CMD.izq + linea('=')
@@ -247,7 +253,7 @@ export function crearRender ({ app } = {}) {
   }
   function renderCierre (pl) {
     let t = CMD.init + CMD.centro
-    if (pl.negocio) t += CMD.negritaOn + String(pl.negocio).toUpperCase() + '\n' + CMD.negritaOff
+    if (pl.negocio) t += CMD.negritaOn + mayus(String(pl.negocio)) + '\n' + CMD.negritaOff
     t += CMD.grande + 'CORTE DE CAJA\n' + CMD.normal + CMD.izq + linea('=')
     for (const l of lista(pl.lineas)) {
       if (l && l.sep) { t += linea(String(l.sep).slice(0, 1) || '-'); continue }
