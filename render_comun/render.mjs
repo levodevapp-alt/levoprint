@@ -317,7 +317,8 @@ export function crearRender ({ app } = {}) {
     if (n(tot.gravada) > 0) t += fila('OP. GRAVADA', money(tot.gravada))
     if (n(tot.exonerada) > 0) t += fila('OP. EXONERADA', money(tot.exonerada))
     if (n(tot.inafecta) > 0) t += fila('OP. INAFECTA', money(tot.inafecta))
-    if (n(tot.igv) > 0) t += fila('IGV 18%', money(tot.igv))
+    // [igv_regimen · 18-dic] La tasa la guarda el comprobante (totales.igvPct) solo si no es la general: sin el dato, 18 como siempre.
+    if (n(tot.igv) > 0) t += fila('IGV ' + (n(tot.igvPct) || 18) + '%', money(tot.igv))
     // [KS-09 ICBPER · LP-R0 18-nov] Bolsas de plástico: el impuesto va aparte del IGV (RS 150-2019/SUNAT). Solo si viene;
     // misma línea que el agente .exe y el APK.
     if (n(tot.icbper) > 0) t += fila('ICBPER (bolsas)', money(tot.icbper))

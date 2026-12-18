@@ -317,7 +317,7 @@ object JsonOrdenado {
 class RenderComun(app: String) {
   companion object {
     /** sha256 (LF) de render_comun/render.mjs con el que este port se comparó (= render_comun/ORIGEN.json). */
-    const val RENDER_SHA256 = "d9d94f8fcc892aec6346d0bdab9d5ee8cde0ae4cf5bfbeb5f889ed1359d63584"
+    const val RENDER_SHA256 = "6ea1371126df94c9fe2bf542ced8e2b21951f856cf6ad5a8326c2962bbafe4cb"
     const val MAX_FILAS = 500
     private val APP_VALIDA = Regex("^[A-Z]{2,12}$")
     private const val ESC = "\u001b"
@@ -594,7 +594,8 @@ class RenderComun(app: String) {
     if (n(g(tot, "gravada")) > 0) b.append(fila("OP. GRAVADA", money(g(tot, "gravada"))))
     if (n(g(tot, "exonerada")) > 0) b.append(fila("OP. EXONERADA", money(g(tot, "exonerada"))))
     if (n(g(tot, "inafecta")) > 0) b.append(fila("OP. INAFECTA", money(g(tot, "inafecta"))))
-    if (n(g(tot, "igv")) > 0) b.append(fila("IGV 18%", money(g(tot, "igv"))))
+    // [igv_regimen] la tasa la guarda el comprobante (totales.igvPct) solo si no es la general: sin el dato, 18 como siempre
+    if (n(g(tot, "igv")) > 0) b.append(fila("IGV " + Js.numStr(n(g(tot, "igvPct")).let { if (it.isNaN() || it == 0.0) 18.0 else it }) + "%", money(g(tot, "igv"))))
     // [KS-09 ICBPER] bolsas de plástico: aparte del IGV (RS 150-2019/SUNAT), solo si viene
     if (n(g(tot, "icbper")) > 0) b.append(fila("ICBPER (bolsas)", money(g(tot, "icbper"))))
     b.append(NEG_ON + fila("TOTAL", montoTotal(g(pl, "total"))) + NEG_OFF)

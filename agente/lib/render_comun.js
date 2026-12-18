@@ -1,6 +1,6 @@
 // GENERADO por render_comun/sincronizar.mjs desde render_comun/render.mjs (= levodev-modules core/print/render.mjs).
 // NO editar: se reescribe al sincronizar y empaquetar.mjs no arma el .exe si no cuadra con el hash.
-// sha256 de render.mjs (LF): d9d94f8fcc892aec6346d0bdab9d5ee8cde0ae4cf5bfbeb5f889ed1359d63584
+// sha256 de render.mjs (LF): 6ea1371126df94c9fe2bf542ced8e2b21951f856cf6ad5a8326c2962bbafe4cb
 'use strict'
 // @ts-nocheck
 // ============================================================
@@ -321,7 +321,8 @@ function crearRender ({ app } = {}) {
     if (n(tot.gravada) > 0) t += fila('OP. GRAVADA', money(tot.gravada))
     if (n(tot.exonerada) > 0) t += fila('OP. EXONERADA', money(tot.exonerada))
     if (n(tot.inafecta) > 0) t += fila('OP. INAFECTA', money(tot.inafecta))
-    if (n(tot.igv) > 0) t += fila('IGV 18%', money(tot.igv))
+    // [igv_regimen · 18-dic] La tasa la guarda el comprobante (totales.igvPct) solo si no es la general: sin el dato, 18 como siempre.
+    if (n(tot.igv) > 0) t += fila('IGV ' + (n(tot.igvPct) || 18) + '%', money(tot.igv))
     // [KS-09 ICBPER · LP-R0 18-nov] Bolsas de plástico: el impuesto va aparte del IGV (RS 150-2019/SUNAT). Solo si viene;
     // misma línea que el agente .exe y el APK.
     if (n(tot.icbper) > 0) t += fila('ICBPER (bolsas)', money(tot.icbper))
@@ -416,5 +417,5 @@ function crearRender ({ app } = {}) {
   return { render, renderBase64, pieMarca }
 }
 
-const RENDER_SHA256 = 'd9d94f8fcc892aec6346d0bdab9d5ee8cde0ae4cf5bfbeb5f889ed1359d63584'
+const RENDER_SHA256 = '6ea1371126df94c9fe2bf542ced8e2b21951f856cf6ad5a8326c2962bbafe4cb'
 module.exports = { crearRender, envolver, MAX_FILAS, RENDER_SHA256 }
