@@ -39,10 +39,11 @@ object Agent {
   // [LP-ASIST-2 · 3-dic] 1.9.1: el papel reenviado a la impresora de respaldo (KUTI, payload.respaldoDe) dice «REIMPRESION».
   // [tanda 3C · 16-dic] 1.9.2: la cabecera grande (nombre del negocio) sale sin tildes; PRECUENTA con negocio.
   // [tanda 3D · 16-dic] 1.9.3: todo el papel térmico sin tildes (también el comprobante impreso).
+  // [FORMATO B · 24-dic] 1.9.5: el ticket de venta sale con el mismo formato que el papel digital, en 58 y 80 mm.
   // [igv_regimen · 18-dic] 1.9.4: el comprobante dice la tasa con la que salio; KOMO exige esta version a los negocios con tasa especial.
-  const val VERSION = "1.9.4"
+  const val VERSION = "1.9.5"
   // [Re-QA LP-F3] = versionCode de app/build.gradle.kts (AgentRenderTest lo comprueba): el aviso de actualizacion lo compara con LevoPrint.json.
-  const val VERSION_CODE = 20
+  const val VERSION_CODE = 21
   // ESC/POS con codigos de caracter (sin bytes de control crudos en el
   // fuente). Se construye TODO como String de chars 0..255 y se envia en
   // latin1 (ISO-8859-1), igual que el agente .exe (Buffer 'binary').

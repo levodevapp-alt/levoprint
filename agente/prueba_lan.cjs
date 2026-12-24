@@ -585,7 +585,7 @@ async function pruebaAgente() {
     const nAntesT = imp.recibido.length;
     mock.estado.komo.jobs.push({ id: 104, estacion: 'e1', tipo: 'TICKET', payload: { jobId: J1, mesa: '77', items: [{ cantidad: 1, nombre: 'Lomo', precio: 30 }], total: 30 } });
     const m104 = await hasta(() => mock.estado.komo.marcados.find((x) => x.id === 104), 8000);
-    ok(!!m104 && m104.ok === true && !!(await hasta(() => imp.recibido.slice(nAntesT).some((t) => t.includes('MESA 77') && t.includes('Lomo')), 3000)), 'TICKET de la nube con un jobId ya impreso por la LAN → se imprime igual', m104);
+    ok(!!m104 && m104.ok === true && !!(await hasta(() => imp.recibido.slice(nAntesT).some((t) => /MESA[\s\S]{0,30}77/.test(t) && t.includes('Lomo')), 3000)), 'TICKET de la nube con un jobId ya impreso por la LAN → se imprime igual', m104);
 
     // [QA MEDIO-1] Lo que la nube rechaza no se reenvía.
     mock.estado.komo.lanRechazar.add('ck-rech-1:e1|e1');

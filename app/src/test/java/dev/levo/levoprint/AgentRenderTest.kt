@@ -49,7 +49,7 @@ class AgentRenderTest {
   @Test fun kipuTicketDeTurno() {
     val pl = o("""{"negocio":"Bodega","vendedor":"Rosa","hora":"11:05","turno":"T-07","local":"Centro","respaldo":true,"avisoRespaldo":"Se imprimió en Caja","items":[{"cantidad":1,"nombre":"Arroz","precio":5}],"total":5,"pagos":[]}""")
     val t = texto(Agent.render(job("TICKET", pl), 48, "kipu"))
-    assertTrue(t, t.contains("(Se imprimi") && Regex("Turno T-07 +Centro\n").containsMatchIn(t) && t.contains("Atendio: Rosa") && t.contains("VENTA"))
+    assertTrue(t, t.contains("Se imprimio en Caja") && Regex("Turno +T-07\n").containsMatchIn(t) && t.contains("Local: Centro") && Regex("Atendio +Rosa\n").containsMatchIn(t) && t.contains("NOTA DE VENTA"))
     assertTrue(Agent.render(job("TICKET", pl), 48, "kipu").none { it.code > 255 })
   }
 
@@ -59,9 +59,9 @@ class AgentRenderTest {
     for (ancho in listOf(32, 48)) {
       val t = texto(Agent.render(job("TICKET", o(kuti)), ancho))
       assertTrue(t, t.contains("BARBERIA DEMO") && t.contains("NOTA DE VENTA") && t.contains("\nNV01-00000042\n"))
-      assertTrue(t, t.contains("Atendio: Jorge, Luis") && !t.contains("Cliente:") && !t.contains("MESA") && !t.contains("Mozo") && !t.contains("null"))
-      assertTrue(t, t.contains("1 Perfilado") && t.contains("   - Jorge") && t.contains("   - Luis") && t.contains("S/ -5.01") && t.contains("S/ 20.02"))
-      assertTrue(t, t.contains("S/ 28.01") && t.contains("PROPINAS (aparte, no suman al total)") && t.contains("Luis (Yape)") && t.contains("S/ 5.00"))
+      assertTrue(t, Regex("Atendio +Jorge, Luis\n").containsMatchIn(t) && !t.contains("Cliente") && !t.contains("MESA") && !t.contains("Mozo") && !t.contains("null"))
+      assertTrue(t, t.contains("1 Perfilado") && t.contains("  con Jorge\n") && t.contains("  con Luis\n") && Regex("Subtotal +S/ 33\\.02\n").containsMatchIn(t) && Regex("Descuento +-S/ 5\\.01\n").containsMatchIn(t) && Regex("2 Ceja +20\\.02\n").containsMatchIn(t))
+      assertTrue(t, t.contains("S/ 28.01") && t.contains("PROPINAS (aparte del total)") && t.contains("Luis - Yape") && t.contains("S/ 5.00"))
       assertFalse(t, t.contains("COPIA"))
     }
   }
@@ -69,7 +69,7 @@ class AgentRenderTest {
   @Test fun kutiAlquilerCopiaYCorte() {
     val alq = o(kuti).put("refTipo", "ALQUILER").put("vendedor", JSONObject.NULL).put("cliente", "Ana").put("propinas", JSONArray())
     val t = texto(Agent.render(job("TICKET", alq), 48))
-    assertTrue(t, t.contains("ALQUILER DE SILLA") && t.contains("Cliente: Ana") && !t.contains("Atendio") && !t.contains("PROPINAS") && !t.contains("null"))
+    assertTrue(t, t.contains("REGISTRO DE ALQUILER") && Regex("Cliente +Ana\n").containsMatchIn(t) && t.contains("Registro interno") && !t.contains("Atendio") && !t.contains("PROPINAS") && !t.contains("null"))
     val c = texto(Agent.render(job("TICKET", o(kuti).put("copia", true).put("reimpresion", true)), 48))
     assertTrue(c, c.startsWith("*** COPIA ***") && c.contains("NV01-00000042"))
     val k = texto(Agent.render(job("CIERRE", o("""{"negocio":"Barbería Demo","lineas":[{"izq":"Ventas (3)","der":"S/ 105.00","negrita":true},{"sep":"-"},{"izq":"Diferencia","der":"S/ -0.50"}]}""")), 32))
@@ -198,7 +198,7 @@ class AgentRenderTest {
     val f = listOf(java.io.File("build.gradle.kts"), java.io.File("app/build.gradle.kts")).first { it.exists() }
     val m = Regex("versionName\\s*=\\s*\"([^\"]+)\"").find(f.readText())
     assertEquals(m?.groupValues?.get(1), Agent.VERSION)
-    assertEquals("1.9.4", Agent.VERSION)
+    assertEquals("1.9.5", Agent.VERSION)
     val vc = Regex("versionCode\\s*=\\s*(\\d+)").find(f.readText())
     assertEquals(vc?.groupValues?.get(1)?.toInt(), Agent.VERSION_CODE)
   }

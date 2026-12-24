@@ -189,8 +189,8 @@ object Js {
   // pasa a ASCII antes de dibujar, una unidad UTF-16 por un carácter (mismo largo y mismos cortes); qr, hash y url
   // quedan intactos (el QR y el hash del CPE salen idénticos). LA MISMA tabla que render.mjs (la compara
   // levodev-modules tools/ensayos/termica_tildes/probar.mjs --kotlin).
-  const val TILDES_DE = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýÿ\u00a0¡¢£¥¦§¨©ª«¬\u00ad®¯°±²³´µ¶·¸¹º»¿ŒœŠšŽžŸ‘’‚‛′“”„‟″‐‑‒–—―−…•\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
-  const val TILDES_A = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYsaaaaaaaceeeeiiiidnooooo/ouuuuyy !cLY|S\"Ca\"--R-o+23'uP.,1o\"?OoSsZzY'''''\"\"\"\"\"-------..                  "
+  const val TILDES_DE = "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýÿ\u00a0¡¢£¥¦§¨©ª«¬\u00ad®¯°±²³´µ¶·¸¹º»¿ŒœŠšŽžŸʼ‘’‚‛′“”„‟″‐‑‒–—―−…•\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+  const val TILDES_A = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYsaaaaaaaceeeeiiiidnooooo/ouuuuyy !cLY|S\"Ca\"--R-o+23'uP.,1o\"?OoSsZzY''''''\"\"\"\"\"-------..                  "
   private val TILDE_MAPA: Map<Char, Char> = TILDES_DE.indices.associate { TILDES_DE[it] to TILDES_A[it] }
   private val INTACTOS = setOf("qr", "hash", "url")
   fun aAscii(s: String): String {
@@ -317,7 +317,7 @@ object JsonOrdenado {
 class RenderComun(app: String) {
   companion object {
     /** sha256 (LF) de render_comun/render.mjs con el que este port se comparó (= render_comun/ORIGEN.json). */
-    const val RENDER_SHA256 = "6ea1371126df94c9fe2bf542ced8e2b21951f856cf6ad5a8326c2962bbafe4cb"
+    const val RENDER_SHA256 = "d481f9962b75dbca5b7ba39107e380fe78c72712e978ebaadbf1666c61f18da3"
     const val MAX_FILAS = 500
     private val APP_VALIDA = Regex("^[A-Z]{2,12}$")
     private const val ESC = "\u001b"
@@ -375,6 +375,42 @@ class RenderComun(app: String) {
       return t.ifEmpty { "COMPROBANTE" }
     }
     private fun fmtCant(v: Any?): String { val n = Js.num(v); return if (n % 1.0 == 0.0) Js.numStr(n) else Js.toFixed(n, 3) }
+    // [FORMATO B · 24-dic] miles con coma: solo cómo se escribe; el número ya viene redondeado (miles() de render.mjs)
+    private val RE_MILES = Regex("\\B(?=(\\d{3})+$)")
+    private val RE_ENTERO = Regex("^-?\\d+$")
+    fun miles(s: String): String {
+      val p = s.split(".")
+      return if (RE_ENTERO.matches(p[0])) p[0].replace(RE_MILES, ",") + (if (p.size < 2) "" else "." + p[1]) else s
+    }
+    private fun centavos(a: Double): Long {
+      val p = Js.toFixed(a, 8).split(".")
+      return (p[0] + p[1].substring(0, 2)).toLong() + (if (p[1][2] >= '5') 1 else 0)
+    }
+    /** dos() de render.mjs: 2 decimales como la base (1.5 x 0.35 = 0.53), sin separador. */
+    fun dos(v: Double): String {
+      val a = Math.abs(v)
+      if (!(a < 1e13)) return Js.toFixed(v, 2)
+      val cent = centavos(a)
+      val x = cent.toString().padStart(3, '0')
+      return (if (v < 0 && cent > 0) "-" else "") + x.dropLast(2) + "." + x.takeLast(2)
+    }
+    private fun cantidad(v: Any?): String { val n = Js.num(v); return if (n.isNaN() || n.isInfinite()) "0" else Js.numStr(Js.round(n * 1000) / 1000) }
+    private fun limpio(v: Any?): String = if (v is String || v is Number) Js.trim(Js.str(v)) else ""
+    private fun obj(v: Any?): Any? = if (v is Map<*, *>) v else emptyMap<String, Any?>()
+    private val MEDIO = mapOf("EFECTIVO" to "Efectivo", "VIRTUAL" to "Yape/Plin", "TARJETA" to "Tarjeta", "CREDITO" to "Credito (fiado)", "DIRECTA" to "Directa")
+    private val ORIGEN = mapOf("DIRECTO" to "Venta directa", "TURNO" to "Turno", "ALQUILER" to "Alquiler de silla")
+    private fun medioPago(m: Any?): String {
+      val t = limpio(m); val k = t.uppercase()
+      return MEDIO[k] ?: if (k.isEmpty()) "-" else if (t == k) k.substring(0, 1) + k.substring(1).lowercase() else t
+    }
+    private val RE_FECHA = Regex("^(\\d{4})-(\\d{2})-(\\d{2})")
+    private fun fechaPapel(v: Any?): String { val m = RE_FECHA.find(limpio(v)); return if (m != null) m.groupValues[3] + "/" + m.groupValues[2] + "/" + m.groupValues[1] else limpio(v) }
+    private val RE_NOTA = Regex("^[A-Z0-9]{1,6}-\\d+$", RegexOption.IGNORE_CASE)
+    private val RE_DIA = Regex("^\\d{2}/\\d{2}/\\d{4}$")
+    private val RE_MESA = Regex("^mesa\\s+", RegexOption.IGNORE_CASE)
+    private val RE_UNIDA = Regex("\\s*\\+\\s*mesa\\s+", RegexOption.IGNORE_CASE)
+    private val RE_COMAS = Regex(",\\s*")
+    private val RE_SIN_PAGO = Regex("^(credito|-)", RegexOption.IGNORE_CASE)
     // [TERMICA-TILDES · 16-dic] Cabecera grande y negocio del CIERRE sin tildes (Á→A … Ñ→N, Ç→C), como render.mjs
     private val SIN_TILDE = mapOf('Á' to 'A', 'À' to 'A', 'Â' to 'A', 'Ä' to 'A', 'Ã' to 'A', 'É' to 'E', 'È' to 'E', 'Ê' to 'E', 'Ë' to 'E', 'Í' to 'I', 'Ì' to 'I', 'Î' to 'I', 'Ï' to 'I', 'Ó' to 'O', 'Ò' to 'O', 'Ô' to 'O', 'Ö' to 'O', 'Õ' to 'O', 'Ú' to 'U', 'Ù' to 'U', 'Û' to 'U', 'Ü' to 'U', 'Ñ' to 'N', 'Ç' to 'C')
     private fun mayus(s: String): String = Js.latin1(s.uppercase().map { SIN_TILDE[it] ?: it }.joinToString(""))
@@ -421,7 +457,7 @@ class RenderComun(app: String) {
     val esp = maxOf(1, ANCHO - i.length - d.length)
     return i + " ".repeat(esp) + d + "\n"
   }
-  private fun money(n: Any?): String = "S/ " + Js.toFixed(if (KUTI) Js.num(Js.or(n, 0.0)) else Js.num(n), 2)
+  private fun money(n: Any?): String = "S/ " + miles(Js.toFixed(if (KUTI) Js.num(Js.or(n, 0.0)) else Js.num(n), 2))
   private fun totalOk(x: Any?): Boolean =
     (x is Number && x.toDouble().let { !it.isNaN() && !it.isInfinite() }) || (x is String && Js.trim(x) != "" && Js.num(x).let { !it.isNaN() && !it.isInfinite() })
   private fun montoTotal(x: Any?) = if (totalOk(x)) money(x) else "--"
@@ -507,56 +543,110 @@ class RenderComun(app: String) {
     b.append(firma(pl) + CORTE)
     return b.toString()
   }
-  // TICKET familia pos: resto (con mesa) o retail (sin mesa)
-  private fun renderTicketPos(pl: Any?): String {
-    val retail = !t(pl, "mesa")
-    val b = StringBuilder(INIT + CENTRO)
-    if (t(pl, "negocio")) b.append(negocioGrande(g(pl, "negocio")))
-    b.append(GRANDE + (if (retail) "VENTA\n" else "COBRADO\n") + NORMAL)
-    if (!retail) b.append(GRANDE + "MESA " + Js.str(Js.or(g(pl, "mesa"), "-")) + "\n" + NORMAL)
-    b.append(IZQ + linea("="))
-    if (t(pl, "nota")) b.append("Nota: " + Js.str(g(pl, "nota")) + "\n")
-    // [VEN-KIPU F1] ticket de turno de vendedor: aviso si salió por Caja y el código del turno con el local
-    if (t(pl, "respaldo") && t(pl, "avisoRespaldo")) b.append(NEG_ON + "(" + Js.str(g(pl, "avisoRespaldo")) + ")" + NEG_OFF + "\n")
-    if (t(pl, "turno")) b.append(fila("Turno " + Js.str(g(pl, "turno")), Js.str(Js.or(g(pl, "local"), "")).take(maxOf(0, ANCHO - 12))))
-    val quien = Js.or(Js.or(g(pl, "vendedor"), g(pl, "mozo")), "")
-    b.append(fila(if (Js.truthy(quien)) (if (retail) "Atendio: " else "Mozo: ") + Js.str(quien) else "", Js.or(g(pl, "hora"), "")))
-    b.append(linea())
-    for (it in lista(g(pl, "items"))) b.append(fila((fmtCant(g(it, "cantidad")) + " " + Js.str(g(it, "nombre"))).take(ANCHO - 9), money(Js.num(g(it, "cantidad")) * Js.num(g(it, "precio")))))
-    b.append(linea("=") + NEG_ON + fila("TOTAL", montoTotal(g(pl, "total"))) + NEG_OFF)
-    for (p in pagosDe(pl)) b.append(fila("  " + Js.str(g(p, "medio")), money(g(p, "monto"))))
-    if (t(pl, "montosOcultos")) b.append("Medios de pago: al contar la caja\n")
-    b.append(linea("=") + CENTRO + "NO ES COMPROBANTE DE PAGO\n")
-    b.append(firma(pl) + CORTE)
-    return b.toString()
+  // ---- TICKET · formato B, uno para las 5 apps (renderTicket de render.mjs, línea a línea) ----
+  private fun negrita(x: String) = NEG_ON + x + NEG_OFF
+  private fun centro(texto: String, b: Boolean = false): String { val x = envolver(texto, ANCHO).joinToString("") { it + "\n" }; return if (x.isEmpty()) "" else CENTRO + (if (b) negrita(x) else x) + IZQ }
+  private fun doble(x: String) = negrita(GRANDE + x + "\n" + NORMAL)
+  private fun destacado(texto: String): String { val x = envolver(texto, 1000).joinToString(" "); return if (x.isEmpty()) "" else if (x.length <= ANCHO / 2) CENTRO + doble(x) + IZQ else centro(x, true) }
+  private fun par(izq: String, der: String): String {
+    val rs = envolver(izq, maxOf(8, ANCHO - der.length - 1)).ifEmpty { listOf("") }
+    return rs.mapIndexed { k, r -> (if (k > 0) r else r + " ".repeat(maxOf(1, ANCHO - r.length - der.length)) + der) + "\n" }.joinToString("")
   }
-  // TICKET familia kuti: nota de venta (servicios con su profesional; propinas aparte)
-  private fun renderTicketKuti(pl: Any?): String {
-    val b = StringBuilder(INIT + CENTRO)
-    if (t(pl, "negocio")) b.append(negocioGrande(g(pl, "negocio")))
-    if (t(pl, "local")) b.append(Js.str(g(pl, "local")) + "\n")
-    b.append(NEG_ON + (if (g(pl, "refTipo") == "ALQUILER") "ALQUILER DE SILLA" else "NOTA DE VENTA") + "\n" + NEG_OFF)
-    if (t(pl, "nota")) b.append(GRANDE + Js.str(g(pl, "nota")) + "\n" + NORMAL)
-    b.append(IZQ + linea("="))
-    b.append(fila("Fecha: " + Js.str(Js.or(Js.or(g(pl, "fecha"), g(pl, "hora")), "")), ""))
-    if (t(pl, "vendedor")) b.append("Atendio: " + Js.str(g(pl, "vendedor")) + "\n")
-    if (t(pl, "cliente")) b.append("Cliente: " + Js.str(g(pl, "cliente")) + "\n")
-    b.append(linea())
-    for (it in lista(g(pl, "items"))) {
-      b.append(fila(fmtCant(g(it, "cantidad")) + " " + Js.str(g(it, "nombre")), money(Js.num(g(it, "cantidad")) * Js.num(g(it, "precio")))))
-      if (t(it, "profesional")) b.append("   - " + Js.str(g(it, "profesional")) + "\n")
+  private fun dato(izq: String, valor: Any?): String {
+    val d = limpio(valor)
+    if (d.isEmpty()) return ""
+    if (d.length + 1 + maxOf(8, Js.partir(izq).maxOfOrNull { it.length } ?: 0) <= ANCHO || izq.length + d.length + 1 <= ANCHO) return par(izq, d)
+    return envolver(izq, ANCHO).joinToString("") { it + "\n" } + envolver(d, ANCHO - 2).joinToString("") { "  " + it + "\n" }
+  }
+  private fun filas(v: Any?): List<Any?> = if (v is List<*>) lista(v).map { obj(it) } else emptyList()
+  private fun renderTicket(pl: Any?): String {
+    val d = obj(g(pl, "papel")); val e = obj(g(d, "emisor")); val cli = obj(g(d, "cliente")); val org = obj(g(d, "origen"))
+    val alquiler = g(pl, "refTipo") == "ALQUILER" || g(d, "tipo") == "REGISTRO_ALQUILER"
+    val items = filas(g(pl, "items"))
+    // 1 · la marca del cliente
+    val nombre = limpio(g(pl, "negocio")).ifEmpty { limpio(g(e, "nombre")) }.ifEmpty { limpio(g(e, "razonSocial")) }
+    val razon = limpio(g(e, "razonSocial")); val local = limpio(g(obj(g(e, "local")), "nombre")).ifEmpty { limpio(g(pl, "local")) }
+    val t = StringBuilder(INIT + CENTRO + (if (nombre.isNotEmpty()) negocioGrande(nombre) else "") + IZQ)
+    if (razon.isNotEmpty() && razon.uppercase() != nombre.uppercase()) t.append(centro(razon))
+    if (limpio(g(e, "ruc")).isNotEmpty()) t.append(centro("RUC " + limpio(g(e, "ruc"))))
+    t.append(centro(limpio(g(e, "direccion"))) + (if (local.isNotEmpty()) centro("Local: $local") else "") + linea("="))
+    // 2 · tipo, número, fecha y hora
+    val nota = limpio(g(pl, "nota")); val esNumero = RE_NOTA.matches(nota)
+    val fh = Js.partir(limpio(g(pl, "fecha")))
+    t.append(centro(if (alquiler) "REGISTRO DE ALQUILER" else "NOTA DE VENTA", true) + destacado(if (esNumero) nota else limpio(g(d, "serieNumero"))))
+    val fecha = fechaPapel(g(d, "fecha")).ifEmpty { if (fh.isNotEmpty() && RE_DIA.matches(fh[0])) fh[0] else "" }
+    val hora = limpio(g(d, "hora")).ifEmpty { limpio(g(pl, "hora")) }.ifEmpty { if (fecha.isNotEmpty() && fh.size > 1) fh[1] else "" }
+    if (fecha.isNotEmpty() || hora.isNotEmpty()) t.append(par(fecha, hora))
+    if (g(d, "anulado") == true) t.append(linea("*") + destacado("VENTA ANULADA") + linea("*"))
+    // 3 · la caja del rubro: la mesa en KOMO, quién atendió en KUTI
+    val mesa = limpio(g(pl, "mesa")).replaceFirst(RE_MESA, ""); var ref = limpio(g(org, "etiqueta"))
+    if (ref == "?") ref = ""
+    if (mesa.isNotEmpty() && !ref.contains(mesa)) ref = mesa
+    val llevar = mesa.isEmpty() && g(org, "tipo") == "LLEVAR"
+    if (ref.isEmpty()) ref = ORIGEN[limpio(g(org, "tipo")).uppercase()] ?: ""
+    val at = g(d, "atendio")
+    val anotados = if (at is List<*>) at.map { limpio(g(obj(it), "nombre")) }.filter { it.isNotEmpty() } else emptyList()
+    // KUTI manda «Caja» cuando no atendió nadie en particular
+    val quienes = anotados.ifEmpty { limpio(g(pl, "vendedor")).ifEmpty { limpio(g(pl, "mozo")) }.split(RE_COMAS).filter { it.isNotEmpty() && !(KUTI && it == "Caja") } }
+    val todos = (quienes + items.map { limpio(g(it, "profesional")) }).filter { it.isNotEmpty() }.distinct()
+    val cajaMesa = APP == "KOMO" && ref.isNotEmpty(); val cajaQuien = KUTI && !alquiler && todos.size == 1
+    val b = StringBuilder()
+    if (cajaMesa) b.append(centro(if (llevar) "PEDIDO" else "MESA", true) + destacado(ref.replaceFirst(RE_MESA, "").replace(RE_UNIDA, " + ").uppercase()))
+    else if (cajaQuien) b.append(centro("TE ATENDIO", true) + destacado(todos[0].uppercase()) + centro(ref))
+    // 4 · datos
+    if (!cajaMesa && !cajaQuien) b.append(dato("Pedido", ref))
+    if (!cajaQuien) b.append(dato("Atendio", quienes.joinToString(", ")))
+    b.append(dato("Caja", g(d, "cajero")) + dato("Turno", g(pl, "turno")))
+    val quien = limpio(g(pl, "cliente")).ifEmpty { limpio(g(cli, "nombre")).let { if (it.uppercase() == "CLIENTE VARIOS") "" else it } }
+    b.append(dato("Cliente", quien))
+    val doc = limpio(g(cli, "doc"))
+    if (quien.isNotEmpty() && doc.isNotEmpty() && doc != "0") b.append(dato("Documento", limpio(g(cli, "tipoDoc")).ifEmpty { "DOC" } + " " + doc))
+    if (nota.isNotEmpty() && !esNumero) b.append(dato("Nota", nota))
+    // 5 · detalle
+    t.append(linea() + b + (if (b.isNotEmpty()) linea() else "") + negrita(par("DETALLE", "IMPORTE")))
+    if (items.isEmpty()) t.append(envolver("(sin detalle de productos)", ANCHO).joinToString("\n") + "\n")
+    // Los descuentos (renglones en negativo que agrega el cobro) van en el resumen, bajo el subtotal, como en la plantilla.
+    fun resta(it: Any?) = Js.num(g(it, "precio")) < 0 && Js.num(g(it, "cantidad")) == 1.0
+    var cent = 0.0
+    for (it in items.filter { x -> !resta(x) }) {
+      val c = cantidad(g(it, "cantidad")); val precio = Js.num(g(it, "precio")); val bruto = Js.num(g(it, "cantidad")) * precio
+      cent += Js.round(Js.num(dos(if (bruto.isNaN()) 0.0 else bruto)) * 100)
+      t.append(par(c + " " + limpio(g(it, "nombre")).ifEmpty { "Consumo" }, if (!bruto.isNaN() && !bruto.isInfinite()) miles(dos(bruto)) else "--"))
+      val prof = limpio(g(it, "profesional"))
+      val notas = listOf(if (c != "1" && !precio.isNaN() && !precio.isInfinite()) c + " x " + money(g(it, "precio")) else "", if (prof.isNotEmpty() && !cajaQuien) "con $prof" else "", limpio(g(it, "nota")))
+      for (x in notas) for (l in envolver(x, ANCHO - 2)) t.append("  $l\n")
     }
-    b.append(linea("=") + NEG_ON + fila("TOTAL", montoTotal(g(pl, "total"))) + NEG_OFF)
-    for (p in pagosDe(pl)) b.append(fila("  " + Js.str(g(p, "medio")), money(g(p, "monto"))))
-    val props = if (t(pl, "montosOcultos")) emptyList() else lista(g(pl, "propinas"))
+    val restas = items.filter { x -> resta(x) }
+    if (restas.isNotEmpty()) {
+      t.append(linea() + (if (items.size > restas.size) dato("Subtotal", money(cent / 100)) else ""))
+      for (it in restas) t.append(dato(limpio(g(it, "nombre")).ifEmpty { "Descuento" }, "-" + money(-Js.num(g(it, "precio")))))
+    }
+    // 6 · total
+    val total = montoTotal(g(pl, "total")); val medio = ANCHO / 2
+    t.append(linea("="))
+    if (5 + total.length + 1 <= medio) t.append(doble("TOTAL" + " ".repeat(medio - 5 - total.length) + total))
+    else t.append(centro("TOTAL", true) + destacado(total))
+    // 7 · pagos, avisos, leyenda y despedida
+    if (Js.num(g(d, "icbper")) > 0) t.append(dato("Incluye ICBPER (bolsas)", money(g(d, "icbper"))))
+    val ocultos = t(pl, "montosOcultos")
+    for (p in if (ocultos) emptyList() else filas(g(pl, "pagos"))) { val m = medioPago(g(p, "medio")); t.append(dato(if (RE_SIN_PAGO.containsMatchIn(m)) m else "Pago con $m", montoTotal(g(p, "monto")))) }
+    if (ocultos) t.append(centro("Medios de pago: al contar la caja"))
+    if (t(pl, "respaldo") && t(pl, "avisoRespaldo")) t.append(centro(limpio(g(pl, "avisoRespaldo")), true))
+    val props = if (ocultos) emptyList() else filas(g(pl, "propinas"))
     if (props.isNotEmpty()) {
-      b.append(linea() + "PROPINAS (aparte, no suman al total)\n")
-      for (p in props) b.append(fila("  " + Js.str(g(p, "profesional")) + " (" + Js.str(g(p, "medio")) + ")", money(g(p, "monto"))))
+      t.append(linea() + negrita(envolver("PROPINAS (aparte del total)", ANCHO).joinToString("") { it + "\n" }))
+      var suma = 0.0
+      for (p in props) {
+        suma += Js.num(g(p, "monto")).let { if (it.isNaN()) 0.0 else it }
+        t.append(dato(limpio(g(p, "profesional")).ifEmpty { "Profesional" } + " - " + medioPago(g(p, "medio")), montoTotal(g(p, "monto"))))
+      }
+      if (props.size > 1) t.append(negrita(dato("Total propinas", money(suma))))
     }
-    if (t(pl, "montosOcultos")) b.append("Medios de pago: al contar la caja\n")
-    b.append(linea("=") + CENTRO + "NO ES COMPROBANTE DE PAGO\n")
-    b.append(firma(pl) + CORTE)
-    return b.toString()
+    t.append(linea("=") + centro(if (alquiler) "Registro interno - No es comprobante de pago" else "NO ES COMPROBANTE DE PAGO", true))
+    if (!alquiler && g(d, "anulado") != true) t.append(centro("Gracias por su compra!"))
+    // 8 · la firma de LevoDev
+    t.append(firma(pl) + CORTE)
+    return t.toString()
   }
   private fun renderCierre(pl: Any?): String {
     val b = StringBuilder(INIT + CENTRO)
@@ -652,7 +742,7 @@ class RenderComun(app: String) {
   private fun renderBase(tipo: String, pl: Any?): String = when (tipo) {
     "COMANDA" -> renderComanda(pl)
     "PRECUENTA" -> renderPrecuenta(pl)
-    "TICKET" -> if (KUTI) renderTicketKuti(pl) else renderTicketPos(pl)
+    "TICKET" -> renderTicket(pl)
     "CIERRE" -> renderCierre(pl)
     "CPE" -> renderCpe(pl)
     "CARTA_QR" -> renderCartaQr(pl)

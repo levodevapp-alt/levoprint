@@ -6,14 +6,19 @@
 // cada papel sale BYTE A BYTE igual que en la Edge de su app (fixtures en core/print/fixtures/*.json + .hex,
 // npm run ensayo:print-render). Lo que una Edge no sabía dibujar ahora lo dibujan todas (COMANDA, PRECUENTA, CIERRE,
 // TURNO); lo que sí sabía no cambia. Las diferencias reales van por familia:
-//   pos  : TICKET de resto/retail (mesa, mozo/vendedor), sello REIMPRESION / ATRASADA, fila sin recorte, montos sin
+//   pos  : sello REIMPRESION / ATRASADA, fila sin recorte, montos sin
 //          || 0, CPE con nombre recortado, «SON:» con céntimos por resta, CARTA_QR «catalogo», PRUEBA sin estación.
-//   kuti : TICKET nota de venta (profesional, propinas aparte, ALQUILER DE SILLA), sello COPIA (copia|reimpresion),
+//   kuti : sello COPIA (copia|reimpresion),
 //          fila que recorta la izquierda, listas con tope de 500, «SON:» en céntimos enteros, CARTA_QR «carta de
 //          servicios», PRUEBA con la estación.
 // [LP-U1R · 25-nov] Al día con lo vivo: «ICBPER (bolsas)» del CPE (KS-09), leyenda «Medios de pago: al contar la caja»
 // con montosOcultos (caja_captor_comun, TICKET y CPE) y el ticket de turno de vendedor de KIPU (VEN-KIPU F1). Las 5
 // apps (KAMA y KAWA, familia pos). 90 fixtures = Edges VIVAS byte a byte.
+// [FORMATO B · 24-dic, Luis] El TICKET es UNO para las 5 apps y sigue la plantilla de docs/ESTANDAR_PAPELES.md: los mismos bloques y textos
+// que lib/papelTermico.js › termicoBloques (npm run ensayo:papel-rollo lo compara renglón por renglón). Los MONTOS salen siempre de lo que
+// mandó el cobro (items, total, pagos, propinas). Quién es el negocio, el número, la fecha y el cliente vienen en payload.papel (módulo
+// papel_rollo); sin esa clave el papel sale igual, con lo que haya. Los LevoPrint anteriores no la leen: siguen con su formato.
+// Miles con coma en todo monto que escribe este archivo (S/ 1,234.50); el QR, el hash y el monto en letras del CPE no cambian.
 // Puro (sin Deno ni red, solo node:buffer): lo usan la Edge generada (módulo levoprint_edge → supabase/functions/
 // <prefijo>-print/render.ts, copia exacta de este archivo) y las pruebas con Node. El agente .exe copiará esta
 // fuente con verificación de hash (pendiente, agente B).
@@ -52,6 +57,24 @@ function qrEscPos (texto, tam = 5) {
     GS + '(k\x03\x00\x31\x51\x30'
 }
 const fmtCant = (n) => (Number(n) % 1 === 0 ? String(Number(n)) : Number(n).toFixed(3))
+// '1234.50' → '1,234.50' (solo cómo se escribe; el número ya viene redondeado)
+const miles = (s) => { const [e, d] = s.split('.'); return /^-?\d+$/.test(e) ? e.replace(/\B(?=(\d{3})+$)/g, ',') + (d === undefined ? '' : '.' + d) : s }
+// Redondeo a 2 decimales como la base (numeric, mitad hacia afuera): 1.5 x 0.35 = 0.525 → 0.53. Texto sin separador.
+function dos (v) {
+  const a = Math.abs(v)
+  if (!(a < 1e13)) return v.toFixed(2)
+  const [e, f] = a.toFixed(8).split('.'); const cent = Number(e + f.slice(0, 2)) + (f[2] >= '5' ? 1 : 0)
+  const t = String(cent).padStart(3, '0')
+  return (v < 0 && cent > 0 ? '-' : '') + t.slice(0, -2) + '.' + t.slice(-2)
+}
+const cantidad = (n) => { const v = Number(n); return Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : '0' }
+const limpio = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '')
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
+const MEDIO = { EFECTIVO: 'Efectivo', VIRTUAL: 'Yape/Plin', TARJETA: 'Tarjeta', CREDITO: 'Credito (fiado)', DIRECTA: 'Directa' }
+const ORIGEN = { DIRECTO: 'Venta directa', TURNO: 'Turno', ALQUILER: 'Alquiler de silla' }
+function medioPago (m) { const t = limpio(m); const k = t.toUpperCase(); return MEDIO[k] || (k ? (t === k ? k.charAt(0) + k.slice(1).toLowerCase() : t) : '-') }
+// '2026-12-24' → '24/12/2026'
+const fechaPapel = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(limpio(v)); return m ? m[3] + '/' + m[2] + '/' + m[1] : limpio(v) }
 // [TERMICA-TILDES · 16-dic] La impresora no recibe tabla de letras (ESC t): con la de fábrica (PC437 en la mayoría) una
 // Í o una Ñ en latin1 salen como otro signo. La CABECERA GRANDE (nombre del negocio) y el negocio del CIERRE van en
 // mayúsculas sin tilde: Á→A … Ñ→N, Ç→C (la Ü también). Desde la tanda 3D todo el papel va sin tildes (abajo).
@@ -63,8 +86,8 @@ const mayus = (s) => s.toUpperCase().replace(/[ÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔ�
 // (el QR y el hash del CPE salen idénticos; la url se imprime en ASCII pero el QR lleva la original). Lo que no tiene
 // equivalente sale «?» como antes. El XML, el PDF y el hash del CPE no pasan por aquí: no cambian.
 // Tabla única (DE[i] → A[i]); el port Kotlin de LevoPrint (RenderComun.kt) lleva LAS MISMAS dos cadenas.
-const TILDES_DE = 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýÿ\u00a0¡¢£¥¦§¨©ª«¬\u00ad®¯°±²³´µ¶·¸¹º»¿ŒœŠšŽžŸ‘’‚‛′“”„‟″‐‑‒–—―−…•\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
-const TILDES_A = 'AAAAAAACEEEEIIIIDNOOOOOxOUUUUYsaaaaaaaceeeeiiiidnooooo/ouuuuyy !cLY|S"Ca"--R-o+23\'uP.,1o"?OoSsZzY\'\'\'\'\'"""""-------..                  '
+const TILDES_DE = 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýÿ\u00a0¡¢£¥¦§¨©ª«¬\u00ad®¯°±²³´µ¶·¸¹º»¿ŒœŠšŽžŸʼ‘’‚‛′“”„‟″‐‑‒–—―−…•\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
+const TILDES_A = 'AAAAAAACEEEEIIIIDNOOOOOxOUUUUYsaaaaaaaceeeeiiiidnooooo/ouuuuyy !cLY|S"Ca"--R-o+23\'uP.,1o"?OoSsZzY\'\'\'\'\'\'"""""-------..                  '
 const TILDE_MAPA = new Map([...TILDES_DE].map((c, i) => [c, TILDES_A[i]]))
 function aAscii (s) {
   const t = String(s).normalize('NFC')
@@ -144,7 +167,7 @@ export function crearRender ({ app } = {}) {
     const esp = Math.max(1, ANCHO - i.length - d.length)
     return i + ' '.repeat(esp) + d + '\n'
   }
-  const money = (n) => 'S/ ' + (KUTI ? Number(n || 0) : Number(n)).toFixed(2)
+  const money = (n) => 'S/ ' + miles((KUTI ? Number(n || 0) : Number(n)).toFixed(2))
   // [LP-U1R · QA BAJO-3] TOTAL ausente o inválido (null, '', texto, NaN, Infinity): «--» en vez de «S/ NaN» (o de un
   // «S/ 0.00» que parece real) y el CPE omite «SON:». «—» no cabe en latin1 (saldría «?»): se usa «--».
   const totalOk = (x) => (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.trim() !== '' && Number.isFinite(Number(x)))
@@ -226,58 +249,101 @@ export function crearRender ({ app } = {}) {
     t += firma(pl) + CMD.corte
     return t
   }
-  // TICKET familia pos: resto (con mesa) o retail (sin mesa)
-  function renderTicketPos (pl) {
-    const retail = !pl.mesa
-    let t = CMD.init + CMD.centro
-    if (pl.negocio) t += negocioGrande(pl.negocio)
-    t += CMD.grande + (retail ? 'VENTA\n' : 'COBRADO\n') + CMD.normal
-    if (!retail) t += CMD.grande + 'MESA ' + (pl.mesa || '-') + '\n' + CMD.normal
-    t += CMD.izq + linea('=')
-    if (pl.nota) t += 'Nota: ' + pl.nota + '\n'
-    // [VEN-KIPU F1 · 12-nov] Ticket de un turno de vendedor: si salió por Caja porque su impresora falló, se dice arriba; y
-    // lleva el código del turno y el local. Sin turno (lo de siempre, y KOMO nunca lo manda) no se imprime nada de esto.
-    if (pl.respaldo && pl.avisoRespaldo) t += CMD.negritaOn + '(' + String(pl.avisoRespaldo) + ')' + CMD.negritaOff + '\n'
-    if (pl.turno) t += fila('Turno ' + String(pl.turno), String(pl.local || '').slice(0, Math.max(0, ANCHO - 12)))
-    const quien = pl.vendedor || pl.mozo || ''
-    t += fila(quien ? ((retail ? 'Atendio: ' : 'Mozo: ') + quien) : '', pl.hora || '')
-    t += linea()
-    for (const it of lista(pl.items)) t += fila((fmtCant(it.cantidad) + ' ' + it.nombre).slice(0, ANCHO - 9), money(it.cantidad * it.precio))
-    t += linea('=') + CMD.negritaOn + fila('TOTAL', montoTotal(pl.total)) + CMD.negritaOff
-    for (const p of pagosDe(pl)) t += fila('  ' + p.medio, money(p.monto))
-    // [caja_captor_comun · KCAP-PRINT · 18-nov] Reimpresión a ciegas de un papel ajeno: el servidor manda sin pagos.
-    // Payloads viejos no traen la marca y salen igual que antes.
-    if (pl.montosOcultos) t += 'Medios de pago: al contar la caja\n'
-    t += linea('=') + CMD.centro + 'NO ES COMPROBANTE DE PAGO\n'
-    t += firma(pl) + CMD.corte
-    return t
+  // ---- TICKET · formato B, uno para las 5 apps ----
+  const negrita = (x) => CMD.negritaOn + x + CMD.negritaOff
+  // renglones al centro (los centra la impresora) y de vuelta a la izquierda
+  const centro = (texto, b) => { const x = envolver(texto, ANCHO).map((l) => l + '\n').join(''); return x ? CMD.centro + (b ? negrita(x) : x) + CMD.izq : '' }
+  const doble = (x) => negrita(CMD.grande + x + '\n' + CMD.normal)
+  // letra doble si entra en medio ancho; más largo, en negrita normal: nunca se corta un número
+  const destacado = (texto) => { const x = envolver(texto, 1000).join(' '); return !x ? '' : x.length <= Math.floor(ANCHO / 2) ? CMD.centro + doble(x) + CMD.izq : centro(x, true) }
+  // «izquierda ... derecha»: si no entra, la izquierda sigue en el renglón de abajo. Nada se recorta.
+  const par = (izq, der, sangria = 0) => {
+    const rs = envolver(izq, Math.max(8, ANCHO - der.length - 1 - sangria)); const m = ' '.repeat(sangria)
+    return (rs.length ? rs : ['']).map((r, k) => (k ? m + r : m + r + ' '.repeat(Math.max(1, ANCHO - sangria - r.length - der.length)) + der) + '\n').join('')
   }
-  // TICKET familia kuti: nota de venta (servicios con su profesional; propinas aparte)
-  function renderTicketKuti (pl) {
-    let t = CMD.init + CMD.centro
-    if (pl.negocio) t += negocioGrande(pl.negocio)
-    if (pl.local) t += String(pl.local) + '\n'
-    t += CMD.negritaOn + (pl.refTipo === 'ALQUILER' ? 'ALQUILER DE SILLA' : 'NOTA DE VENTA') + '\n' + CMD.negritaOff
-    if (pl.nota) t += CMD.grande + String(pl.nota) + '\n' + CMD.normal
-    t += CMD.izq + linea('=')
-    t += fila('Fecha: ' + (pl.fecha || pl.hora || ''), '')
-    if (pl.vendedor) t += 'Atendio: ' + pl.vendedor + '\n'
-    if (pl.cliente) t += 'Cliente: ' + pl.cliente + '\n'
-    t += linea()
-    for (const it of lista(pl.items)) {
-      t += fila(fmtCant(it.cantidad) + ' ' + it.nombre, money(Number(it.cantidad) * Number(it.precio)))
-      if (it.profesional) t += '   - ' + it.profesional + '\n'
+  // un dato: sin valor no sale; un valor largo baja completo a los renglones de abajo
+  const dato = (izq, valor) => {
+    const d = limpio(valor)
+    if (!d) return ''
+    if (d.length + 1 + Math.max(8, ...izq.split(/\s+/).map((x) => x.length)) <= ANCHO || izq.length + d.length + 1 <= ANCHO) return par(izq, d)
+    return envolver(izq, ANCHO).map((l) => l + '\n').join('') + envolver(d, ANCHO - 2).map((l) => '  ' + l + '\n').join('')
+  }
+  function renderTicket (pl) {
+    const d = obj(pl.papel); const e = obj(d.emisor); const cli = obj(d.cliente); const org = obj(d.origen)
+    const alquiler = pl.refTipo === 'ALQUILER' || d.tipo === 'REGISTRO_ALQUILER'
+    const filas = (v) => (Array.isArray(v) ? lista(v).map(obj) : [])
+    const items = filas(pl.items)
+    // 1 · la marca del cliente
+    const nombre = limpio(pl.negocio) || limpio(e.nombre) || limpio(e.razonSocial)
+    const razon = limpio(e.razonSocial); const local = limpio(obj(e.local).nombre) || limpio(pl.local)
+    let t = CMD.init + CMD.centro + (nombre ? negocioGrande(nombre) : '') + CMD.izq
+    if (razon && razon.toUpperCase() !== nombre.toUpperCase()) t += centro(razon)
+    if (limpio(e.ruc)) t += centro('RUC ' + limpio(e.ruc))
+    t += centro(limpio(e.direccion)) + (local ? centro('Local: ' + local) : '') + linea('=')
+    // 2 · tipo, número, fecha y hora
+    const nota = limpio(pl.nota); const esNumero = /^[A-Z0-9]{1,6}-\d+$/i.test(nota)
+    const fh = limpio(pl.fecha).split(/\s+/)
+    t += centro(alquiler ? 'REGISTRO DE ALQUILER' : 'NOTA DE VENTA', true) + destacado(esNumero ? nota : limpio(d.serieNumero))
+    const fecha = fechaPapel(d.fecha) || (/^\d{2}\/\d{2}\/\d{4}$/.test(fh[0]) ? fh[0] : ''); const hora = limpio(d.hora) || limpio(pl.hora) || (fecha && fh[1]) || ''
+    if (fecha || hora) t += par(fecha, hora)
+    if (d.anulado === true) t += linea('*') + destacado('VENTA ANULADA') + linea('*')
+    // 3 · la caja del rubro: la mesa en KOMO, quién atendió en KUTI
+    const mesa = limpio(pl.mesa).replace(/^mesa\s+/i, ''); let ref = limpio(org.etiqueta)
+    if (ref === '?') ref = ''
+    if (mesa && !ref.includes(mesa)) ref = mesa
+    const llevar = !mesa && org.tipo === 'LLEVAR'
+    if (!ref) ref = ORIGEN[limpio(org.tipo).toUpperCase()] || ''
+    const anotados = Array.isArray(d.atendio) ? d.atendio.map((a) => limpio(obj(a).nombre)).filter(Boolean) : []
+    // KUTI manda «Caja» cuando no atendió nadie en particular
+    const quienes = anotados.length ? anotados : (limpio(pl.vendedor) || limpio(pl.mozo)).split(/,\s*/).filter((x) => x && !(KUTI && x === 'Caja'))
+    const todos = [...new Set([...quienes, ...items.map((it) => limpio(it.profesional))].filter(Boolean))]
+    const cajaMesa = APP === 'KOMO' && !!ref; const cajaQuien = KUTI && !alquiler && todos.length === 1
+    let b = ''
+    if (cajaMesa) b += centro(llevar ? 'PEDIDO' : 'MESA', true) + destacado(ref.replace(/^mesa\s+/i, '').replace(/\s*\+\s*mesa\s+/gi, ' + ').toUpperCase())
+    else if (cajaQuien) b += centro('TE ATENDIO', true) + destacado(todos[0].toUpperCase()) + centro(ref)
+    // 4 · datos
+    if (!cajaMesa && !cajaQuien) b += dato('Pedido', ref)
+    if (!cajaQuien) b += dato('Atendio', quienes.join(', '))
+    b += dato('Caja', d.cajero) + dato('Turno', pl.turno)
+    const quien = limpio(pl.cliente) || (limpio(cli.nombre).toUpperCase() === 'CLIENTE VARIOS' ? '' : limpio(cli.nombre))
+    b += dato('Cliente', quien)
+    if (quien && limpio(cli.doc) && limpio(cli.doc) !== '0') b += dato('Documento', (limpio(cli.tipoDoc) || 'DOC') + ' ' + limpio(cli.doc))
+    if (nota && !esNumero) b += dato('Nota', nota)
+    // 5 · detalle
+    t += linea() + b + (b ? linea() : '') + negrita(par('DETALLE', 'IMPORTE'))
+    if (!items.length) t += envolver('(sin detalle de productos)', ANCHO).join('\n') + '\n'
+    // Los descuentos (renglones en negativo que agrega el cobro) van en el resumen, bajo el subtotal, como en la plantilla.
+    const resta = (it) => Number(it.precio) < 0 && Number(it.cantidad) === 1
+    let cent = 0
+    for (const it of items.filter((x) => !resta(x))) {
+      cent += Math.round(Number(dos(Number(it.cantidad) * Number(it.precio) || 0)) * 100)
+      const c = cantidad(it.cantidad); const bruto = Number(it.cantidad) * Number(it.precio)
+      t += par(c + ' ' + (limpio(it.nombre) || 'Consumo'), Number.isFinite(bruto) ? miles(dos(bruto)) : '--')
+      const notas = [c !== '1' && Number.isFinite(Number(it.precio)) ? c + ' x ' + money(it.precio) : '', limpio(it.profesional) && !cajaQuien ? 'con ' + limpio(it.profesional) : '', limpio(it.nota)]
+      for (const x of notas) for (const l of envolver(x, ANCHO - 2)) t += '  ' + l + '\n'
     }
-    t += linea('=') + CMD.negritaOn + fila('TOTAL', montoTotal(pl.total)) + CMD.negritaOff
-    for (const p of pagosDe(pl)) t += fila('  ' + p.medio, money(p.monto))
-    const props = pl.montosOcultos ? [] : lista(pl.propinas)
+    const restas = items.filter(resta)
+    if (restas.length) t += linea() + (items.length > restas.length ? dato('Subtotal', money(cent / 100)) : '') + restas.map((it) => dato(limpio(it.nombre) || 'Descuento', '-' + money(-Number(it.precio)))).join('')
+    // 6 · total
+    const total = montoTotal(pl.total); const medio = Math.floor(ANCHO / 2)
+    t += linea('=')
+    if (5 + total.length + 1 <= medio) t += doble('TOTAL' + ' '.repeat(medio - 5 - total.length) + total)
+    else t += centro('TOTAL', true) + destacado(total)
+    // 7 · pagos, avisos, leyenda y despedida
+    if (Number(d.icbper) > 0) t += dato('Incluye ICBPER (bolsas)', money(d.icbper))
+    for (const p of pl.montosOcultos ? [] : filas(pl.pagos)) { const m = medioPago(p.medio); t += dato(/^(credito|-)/i.test(m) ? m : 'Pago con ' + m, montoTotal(p.monto)) }
+    if (pl.montosOcultos) t += centro('Medios de pago: al contar la caja')
+    if (pl.respaldo && pl.avisoRespaldo) t += centro(limpio(pl.avisoRespaldo), true)
+    const props = pl.montosOcultos ? [] : filas(pl.propinas)
     if (props.length) {
-      t += linea() + 'PROPINAS (aparte, no suman al total)\n'
-      for (const p of props) t += fila('  ' + p.profesional + ' (' + p.medio + ')', money(p.monto))
+      t += linea() + negrita(envolver('PROPINAS (aparte del total)', ANCHO).map((l) => l + '\n').join(''))
+      let suma = 0
+      for (const p of props) { suma += Number(p.monto) || 0; t += dato((limpio(p.profesional) || 'Profesional') + ' - ' + medioPago(p.medio), montoTotal(p.monto)) }
+      if (props.length > 1) t += negrita(dato('Total propinas', money(suma)))
     }
-    // [caja_captor_comun · KCAP-PRINT · 18-nov] Reimpresión a ciegas de una venta ajena: el servidor manda sin pagos ni propinas.
-    if (pl.montosOcultos) t += 'Medios de pago: al contar la caja\n'
-    t += linea('=') + CMD.centro + 'NO ES COMPROBANTE DE PAGO\n'
+    t += linea('=') + centro(alquiler ? 'Registro interno - No es comprobante de pago' : 'NO ES COMPROBANTE DE PAGO', true)
+    if (!alquiler && d.anulado !== true) t += centro('Gracias por su compra!')
+    // 8 · la firma de LevoDev
     t += firma(pl) + CMD.corte
     return t
   }
@@ -377,7 +443,7 @@ export function crearRender ({ app } = {}) {
     switch (tipo) {
       case 'COMANDA': return renderComanda(pl)
       case 'PRECUENTA': return renderPrecuenta(pl)
-      case 'TICKET': return KUTI ? renderTicketKuti(pl) : renderTicketPos(pl)
+      case 'TICKET': return renderTicket(pl)
       case 'CIERRE': return renderCierre(pl)
       case 'CPE': return renderCpe(pl)
       case 'CARTA_QR': return renderCartaQr(pl)

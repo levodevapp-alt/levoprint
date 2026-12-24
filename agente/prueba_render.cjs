@@ -163,7 +163,7 @@ for (const ancho of [48, 32]) {
   for (const an of [20, 24, 100]) {
     K.setAncho(an)
     const t = K.render({ tipo: 'TICKET', payload: { negocio: 'Pollería Don Lucho SAC ' + 'X'.repeat(60), mesa: '3', items: [], total: 0, pagos: [] } })
-    ok(t.includes('COBRADO') && K.render({ tipo: 'COMANDA', payload: { mesa: '3', items: [{ cantidad: 1, nombre: 'Y'.repeat(90) }] } }).includes('1 x Y'), 'ancho ' + an + ': el render termina (negocio y nombre larguísimos)')
+    ok(t.includes('NOTA DE VENTA') && K.render({ tipo: 'COMANDA', payload: { mesa: '3', items: [{ cantidad: 1, nombre: 'Y'.repeat(90) }] } }).includes('1 x Y'), 'ancho ' + an + ': el render termina (negocio y nombre larguísimos)')
   }
 }
 // [RCA] El render común acota el ancho a 24–80 columnas como la Edge: con 20 en la ventana el papel sale a 24, igual
