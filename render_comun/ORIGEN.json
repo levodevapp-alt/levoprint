@@ -1,11 +1,11 @@
 {
   "fuente": "levodev-modules/core/print/render.mjs",
-  "commit": "302a3c47d54f4c2e232ecd10c3a35803c9d4d5e7",
-  "ref": "302a3c47d54f4c2e232ecd10c3a35803c9d4d5e7",
-  "sha256_render": "7c9f412787f83df3abc0352b83df4063d403cf500171408e14c3ea00bfb44f8a",
-  "sha256_fixtures": "97865833fe623c8f1e2a75b80829879d7a88ae09685d34d5e44f4cd90f41ac83",
-  "fixtures": 160,
+  "commit": "a0b1f733d38a5b2b002da043a4c1d6c08d2647c4",
+  "ref": "a0b1f733d38a5b2b002da043a4c1d6c08d2647c4",
+  "sha256_render": "a5e7e13832881cf9aa6aaabf3eed05982533d4e419509d94ca521d4c33b5c20d",
+  "sha256_fixtures": "eabe21fb2b2b8daf0d47776f1bc442d60f5cc3e46aff862579c199b5fc31c4a0",
+  "fixtures": 175,
   "fixtures_edges_vivas": 94,
-  "fixtures_propios": 66,
+  "fixtures_propios": 81,
   "sincronizado": "2026-12-25"
 }

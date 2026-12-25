@@ -1,6 +1,6 @@
 // GENERADO por render_comun/sincronizar.mjs desde render_comun/render.mjs (= levodev-modules core/print/render.mjs).
 // NO editar: se reescribe al sincronizar y empaquetar.mjs no arma el .exe si no cuadra con el hash.
-// sha256 de render.mjs (LF): 7c9f412787f83df3abc0352b83df4063d403cf500171408e14c3ea00bfb44f8a
+// sha256 de render.mjs (LF): a5e7e13832881cf9aa6aaabf3eed05982533d4e419509d94ca521d4c33b5c20d
 'use strict'
 // @ts-nocheck
 // ============================================================
@@ -71,6 +71,8 @@ function dos (v) {
   const t = String(cent).padStart(3, '0')
   return (v < 0 && cent > 0 ? '-' : '') + t.slice(0, -2) + '.' + t.slice(-2)
 }
+// ¿El precio es de verdad un precio (dos decimales)? KIPU manda importe / cantidad en la línea cobrada a un decimal: eso no se escribe.
+const aCentimos = (n) => { const v = Number(n) * 100; return Number.isFinite(v) && Math.abs(v - Math.round(v)) < 1e-6 }
 const cantidad = (n) => { const v = Number(n); return Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : '0' }
 const limpio = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '')
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
@@ -93,13 +95,15 @@ const mayus = (s) => s.toUpperCase().replace(/[ÁÀÂÄÃÉÈÊËÍÌÎÏÓÒÔ�
 // Tabla única (DE[i] → A[i]); el port Kotlin de LevoPrint (RenderComun.kt) lleva LAS MISMAS dos cadenas.
 const TILDES_DE = 'ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýÿ\u00a0¡¢£¥¦§¨©ª«¬\u00ad®¯°±²³´µ¶·¸¹º»¿ŒœŠšŽžŸʼ‘’‚‛′“”„‟″‐‑‒–—―−…•\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff'
 const TILDES_A = 'AAAAAAACEEEEIIIIDNOOOOOxOUUUUYsaaaaaaaceeeeiiiidnooooo/ouuuuyy !cLY|S"Ca"--R-o+23\'uP.,1o"?OoSsZzY\'\'\'\'\'\'"""""-------..                  '
+// [ORDENES · 25-dic] Un texto nunca lleva órdenes a la impresora: todo carácter de control (menor que 0x20, y el 0x7F) sale como un espacio.
 const TILDE_MAPA = new Map([...TILDES_DE].map((c, i) => [c, TILDES_A[i]]))
 function aAscii (s) {
   const t = String(s).normalize('NFC')
   let o = ''
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i)
-    if (c < 0x80) o += t[i]
+    if (c < 0x20 || c === 0x7f) o += ' '
+    else if (c < 0x80) o += t[i]
     else if (c >= 0x300 && c <= 0x36f) continue // marca suelta (tilde que no se pudo componer): se cae
     else {
       // fuera de la tabla: la letra base si la descomposición empieza por una letra ASCII (ẽ→e, Ō→O); si no, «?»
@@ -110,8 +114,11 @@ function aAscii (s) {
   return o
 }
 const INTACTOS = new Set(['qr', 'hash', 'url'])
+// Únicos textos que llegan ya partidos en renglones (CARTA_QR: guía y rótulo de KIPU, datos para pagar): conservan su salto de línea.
+const RENGLONES = new Set(['titulo', 'sub'])
+const porRenglon = (s) => s.split(/\r\n|\r|\n/).map(aAscii).join('\n')
 function sinTildes (v, k) {
-  if (typeof v === 'string') return INTACTOS.has(k) ? v : aAscii(v)
+  if (typeof v === 'string') return INTACTOS.has(k) ? v : RENGLONES.has(k) ? porRenglon(v) : aAscii(v)
   if (Array.isArray(v)) return v.map((x) => sinTildes(x))
   if (v && typeof v === 'object') { const o = {}; for (const [kk, x] of Object.entries(v)) o[kk] = sinTildes(x, kk); return o }
   return v
@@ -277,7 +284,9 @@ function crearRender ({ app } = {}) {
     const d = obj(pl.papel); const e = obj(d.emisor); const cli = obj(d.cliente); const org = obj(d.origen)
     const alquiler = pl.refTipo === 'ALQUILER' || d.tipo === 'REGISTRO_ALQUILER'
     const filas = (v) => (Array.isArray(v) ? lista(v).map(obj) : [])
-    const items = filas(pl.items)
+    // papel.sinPrecio: líneas (desde 0) cuyo precio no es el de la venta aunque caiga justo en dos decimales (5 huevos por 1.30 = 0.26)
+    const sinPrecio = new Set(Array.isArray(d.sinPrecio) ? d.sinPrecio : [])
+    const items = filas(pl.items).map((it, i) => ({ ...it, conPrecio: aCentimos(it.precio) && !sinPrecio.has(i) }))
     // 1 · la marca del cliente
     const nombre = limpio(pl.negocio) || limpio(e.nombre) || limpio(e.razonSocial)
     const razon = limpio(e.razonSocial); const local = limpio(obj(e.local).nombre) || limpio(pl.local)
@@ -324,7 +333,7 @@ function crearRender ({ app } = {}) {
       cent += Math.round(Number(dos(Number(it.cantidad) * Number(it.precio) || 0)) * 100)
       const c = cantidad(it.cantidad); const bruto = Number(it.cantidad) * Number(it.precio)
       t += par(c + ' ' + (limpio(it.nombre) || 'Consumo'), Number.isFinite(bruto) ? miles(dos(bruto)) : '--')
-      const notas = [c !== '1' && Number.isFinite(Number(it.precio)) ? c + ' x ' + money(it.precio) : '', limpio(it.profesional) && !cajaQuien ? 'con ' + limpio(it.profesional) : '', limpio(it.nota)]
+      const notas = [c !== '1' && it.conPrecio ? c + ' x ' + money(it.precio) : '', limpio(it.profesional) && !cajaQuien ? 'con ' + limpio(it.profesional) : '', limpio(it.nota)]
       for (const x of notas) for (const l of envolver(x, ANCHO - 2)) t += '  ' + l + '\n'
     }
     const restas = items.filter(resta)
@@ -401,7 +410,7 @@ function crearRender ({ app } = {}) {
     if (pl.montosOcultos) t += 'Medios de pago: al contar la caja\n'
     t += linea('=') + CMD.centro
     if (pl.qr) t += qrEscPos(pl.qr) + '\n'
-    if (pl.hash) t += 'Hash: ' + String(pl.hash).slice(0, 28) + '\n'
+    if (pl.hash) t += 'Hash: ' + aAscii(pl.hash).slice(0, 28) + '\n'
     t += 'Representacion impresa del\ncomprobante electronico.\nConsulte en sunat.gob.pe\n'
     t += firma(pl) + CMD.corte
     return t
@@ -484,5 +493,5 @@ function crearRender ({ app } = {}) {
   return { render, renderBase64, pieMarca }
 }
 
-const RENDER_SHA256 = '7c9f412787f83df3abc0352b83df4063d403cf500171408e14c3ea00bfb44f8a'
+const RENDER_SHA256 = 'a5e7e13832881cf9aa6aaabf3eed05982533d4e419509d94ca521d4c33b5c20d'
 module.exports = { crearRender, envolver, MAX_FILAS, RENDER_SHA256 }

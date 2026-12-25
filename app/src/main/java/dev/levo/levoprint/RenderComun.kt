@@ -193,12 +193,17 @@ object Js {
   const val TILDES_A = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYsaaaaaaaceeeeiiiidnooooo/ouuuuyy !cLY|S\"Ca\"--R-o+23'uP.,1o\"?OoSsZzY''''''\"\"\"\"\"-------..                  "
   private val TILDE_MAPA: Map<Char, Char> = TILDES_DE.indices.associate { TILDES_DE[it] to TILDES_A[it] }
   private val INTACTOS = setOf("qr", "hash", "url")
+  // Únicos textos que llegan ya partidos en renglones (CARTA_QR): conservan su salto de línea.
+  private val RENGLONES = setOf("titulo", "sub")
+  private val RE_SALTO = Regex("\\r\\n|\\r|\\n")
+  private fun porRenglon(s: String) = s.split(RE_SALTO).joinToString("\n") { aAscii(it) }
   fun aAscii(s: String): String {
     val t = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC)
     val o = StringBuilder(t.length)
     for (ch in t) {
       val c = ch.code
-      if (c < 0x80) o.append(ch)
+      if (c < 0x20 || c == 0x7f) o.append(' ') // [ORDENES · 25-dic] un texto nunca lleva órdenes a la impresora
+      else if (c < 0x80) o.append(ch)
       else if (c in 0x300..0x36f) continue // marca suelta: se cae
       else {
         // fuera de la tabla: la letra base si la descomposición empieza por una letra ASCII; si no, «?»
@@ -214,7 +219,7 @@ object Js {
     return o.toString()
   }
   fun sinTildes(v: Any?, k: String? = null): Any? = when (v) {
-    is String -> if (k != null && k in INTACTOS) v else aAscii(v)
+    is String -> if (k != null && k in INTACTOS) v else if (k != null && k in RENGLONES) porRenglon(v) else aAscii(v)
     is List<*> -> v.map { sinTildes(it) }
     is Map<*, *> -> LinkedHashMap<String, Any?>().also { o -> for ((kk, x) in v) o[kk.toString()] = sinTildes(x, kk.toString()) }
     else -> v
@@ -317,7 +322,7 @@ object JsonOrdenado {
 class RenderComun(app: String) {
   companion object {
     /** sha256 (LF) de render_comun/render.mjs con el que este port se comparó (= render_comun/ORIGEN.json). */
-    const val RENDER_SHA256 = "7c9f412787f83df3abc0352b83df4063d403cf500171408e14c3ea00bfb44f8a"
+    const val RENDER_SHA256 = "a5e7e13832881cf9aa6aaabf3eed05982533d4e419509d94ca521d4c33b5c20d"
     const val MAX_FILAS = 500
     private val APP_VALIDA = Regex("^[A-Z]{2,12}$")
     private const val ESC = "\u001b"
@@ -457,6 +462,8 @@ class RenderComun(app: String) {
     val esp = maxOf(1, ANCHO - i.length - d.length)
     return i + " ".repeat(esp) + d + "\n"
   }
+  // ¿El precio es de verdad un precio (dos decimales)? KIPU manda importe / cantidad en la línea cobrada a un decimal: eso no se escribe.
+  private fun aCentimos(n: Any?): Boolean { val v = Js.num(n) * 100; return !v.isNaN() && !v.isInfinite() && Math.abs(v - Js.round(v)) < 1e-6 }
   private fun money(n: Any?): String = "S/ " + miles(Js.toFixed(if (KUTI) Js.num(Js.or(n, 0.0)) else Js.num(n), 2))
   private fun totalOk(x: Any?): Boolean =
     (x is Number && x.toDouble().let { !it.isNaN() && !it.isInfinite() }) || (x is String && Js.trim(x) != "" && Js.num(x).let { !it.isNaN() && !it.isInfinite() })
@@ -562,7 +569,9 @@ class RenderComun(app: String) {
   private fun renderTicket(pl: Any?): String {
     val d = obj(g(pl, "papel")); val e = obj(g(d, "emisor")); val cli = obj(g(d, "cliente")); val org = obj(g(d, "origen"))
     val alquiler = g(pl, "refTipo") == "ALQUILER" || g(d, "tipo") == "REGISTRO_ALQUILER"
-    val items = filas(g(pl, "items"))
+    // papel.sinPrecio: líneas (desde 0) cuyo precio no es el de la venta aunque caiga justo en dos decimales (5 huevos por 1.30 = 0.26)
+    val sinPrecio = (g(d, "sinPrecio") as? List<*>)?.filterIsInstance<Number>()?.map { it.toDouble() }?.toSet() ?: emptySet()
+    val items = filas(g(pl, "items")).mapIndexed { i, it -> LinkedHashMap<String, Any?>().also { o -> (it as? Map<*, *>)?.forEach { (kk, x) -> o[kk.toString()] = x }; o["conPrecio"] = aCentimos(g(it, "precio")) && i.toDouble() !in sinPrecio } }
     // 1 · la marca del cliente
     val nombre = limpio(g(pl, "negocio")).ifEmpty { limpio(g(e, "nombre")) }.ifEmpty { limpio(g(e, "razonSocial")) }
     val razon = limpio(g(e, "razonSocial")); val local = limpio(g(obj(g(e, "local")), "nombre")).ifEmpty { limpio(g(pl, "local")) }
@@ -613,7 +622,7 @@ class RenderComun(app: String) {
       cent += Js.round(Js.num(dos(if (bruto.isNaN()) 0.0 else bruto)) * 100)
       t.append(par(c + " " + limpio(g(it, "nombre")).ifEmpty { "Consumo" }, if (!bruto.isNaN() && !bruto.isInfinite()) miles(dos(bruto)) else "--"))
       val prof = limpio(g(it, "profesional"))
-      val notas = listOf(if (c != "1" && !precio.isNaN() && !precio.isInfinite()) c + " x " + money(g(it, "precio")) else "", if (prof.isNotEmpty() && !cajaQuien) "con $prof" else "", limpio(g(it, "nota")))
+      val notas = listOf(if (c != "1" && g(it, "conPrecio") == true) c + " x " + money(g(it, "precio")) else "", if (prof.isNotEmpty() && !cajaQuien) "con $prof" else "", limpio(g(it, "nota")))
       for (x in notas) for (l in envolver(x, ANCHO - 2)) t.append("  $l\n")
     }
     val restas = items.filter { x -> resta(x) }
@@ -695,7 +704,7 @@ class RenderComun(app: String) {
     if (t(pl, "montosOcultos")) b.append("Medios de pago: al contar la caja\n")
     b.append(linea("=") + CENTRO)
     if (t(pl, "qr")) b.append(qrEscPos(g(pl, "qr")) + "\n")
-    if (t(pl, "hash")) b.append("Hash: " + Js.str(g(pl, "hash")).take(28) + "\n")
+    if (t(pl, "hash")) b.append("Hash: " + aAscii(Js.str(g(pl, "hash"))).take(28) + "\n")
     b.append("Representacion impresa del\ncomprobante electronico.\nConsulte en sunat.gob.pe\n")
     b.append(firma(pl) + CORTE)
     return b.toString()
