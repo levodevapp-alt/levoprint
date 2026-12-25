@@ -46,8 +46,12 @@ const ISOTIPO_B64 = 'P/+AAAAAD8B//8AAAAB/8P//4AAAAP/4///gAAAB//z//+AAAAH//v//4AA
 const isotipoEscPos = () => ESC + 'J\x08' + GS + 'v0\x00\x08\x00\x40\x00' + Buffer.from(ISOTIPO_B64, 'base64').toString('binary') + ESC + 'J\x06'
 export const MAX_FILAS = 500
 
+// Lo más que guarda un QR (versión 40). Uno mayor no se puede leer, y desde 65 533 bytes desborda su contador de largo: lo que sobra
+// llegaría a la impresora como órdenes. No se dibuja; el resto del papel sale igual.
+const MAX_QR = 2953
 function qrEscPos (texto, tam = 5) {
   const data = Buffer.from(String(texto || ''), 'utf8')
+  if (data.length > MAX_QR) return ''
   const len = data.length + 3
   const pL = String.fromCharCode(len & 0xff); const pH = String.fromCharCode((len >> 8) & 0xff)
   return GS + '(k\x04\x00\x31\x41\x32\x00' +

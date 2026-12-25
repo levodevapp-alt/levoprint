@@ -1,6 +1,6 @@
 // GENERADO por render_comun/sincronizar.mjs desde render_comun/render.mjs (= levodev-modules core/print/render.mjs).
 // NO editar: se reescribe al sincronizar y empaquetar.mjs no arma el .exe si no cuadra con el hash.
-// sha256 de render.mjs (LF): a5e7e13832881cf9aa6aaabf3eed05982533d4e419509d94ca521d4c33b5c20d
+// sha256 de render.mjs (LF): 48e5aa39b183d22a40e08fdbfbb6d32821938212a261c7ce092cff048c307e63
 'use strict'
 // @ts-nocheck
 // ============================================================
@@ -50,8 +50,12 @@ const ISOTIPO_B64 = 'P/+AAAAAD8B//8AAAAB/8P//4AAAAP/4///gAAAB//z//+AAAAH//v//4AA
 const isotipoEscPos = () => ESC + 'J\x08' + GS + 'v0\x00\x08\x00\x40\x00' + Buffer.from(ISOTIPO_B64, 'base64').toString('binary') + ESC + 'J\x06'
 const MAX_FILAS = 500
 
+// Lo más que guarda un QR (versión 40). Uno mayor no se puede leer, y desde 65 533 bytes desborda su contador de largo: lo que sobra
+// llegaría a la impresora como órdenes. No se dibuja; el resto del papel sale igual.
+const MAX_QR = 2953
 function qrEscPos (texto, tam = 5) {
   const data = Buffer.from(String(texto || ''), 'utf8')
+  if (data.length > MAX_QR) return ''
   const len = data.length + 3
   const pL = String.fromCharCode(len & 0xff); const pH = String.fromCharCode((len >> 8) & 0xff)
   return GS + '(k\x04\x00\x31\x41\x32\x00' +
@@ -493,5 +497,5 @@ function crearRender ({ app } = {}) {
   return { render, renderBase64, pieMarca }
 }
 
-const RENDER_SHA256 = 'a5e7e13832881cf9aa6aaabf3eed05982533d4e419509d94ca521d4c33b5c20d'
+const RENDER_SHA256 = '48e5aa39b183d22a40e08fdbfbb6d32821938212a261c7ce092cff048c307e63'
 module.exports = { crearRender, envolver, MAX_FILAS, RENDER_SHA256 }

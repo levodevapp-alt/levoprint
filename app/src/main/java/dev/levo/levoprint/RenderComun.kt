@@ -322,7 +322,7 @@ object JsonOrdenado {
 class RenderComun(app: String) {
   companion object {
     /** sha256 (LF) de render_comun/render.mjs con el que este port se comparó (= render_comun/ORIGEN.json). */
-    const val RENDER_SHA256 = "a5e7e13832881cf9aa6aaabf3eed05982533d4e419509d94ca521d4c33b5c20d"
+    const val RENDER_SHA256 = "48e5aa39b183d22a40e08fdbfbb6d32821938212a261c7ce092cff048c307e63"
     const val MAX_FILAS = 500
     private val APP_VALIDA = Regex("^[A-Z]{2,12}$")
     private const val ESC = "\u001b"
@@ -419,8 +419,11 @@ class RenderComun(app: String) {
     // [TERMICA-TILDES · 16-dic] Cabecera grande y negocio del CIERRE sin tildes (Á→A … Ñ→N, Ç→C), como render.mjs
     private val SIN_TILDE = mapOf('Á' to 'A', 'À' to 'A', 'Â' to 'A', 'Ä' to 'A', 'Ã' to 'A', 'É' to 'E', 'È' to 'E', 'Ê' to 'E', 'Ë' to 'E', 'Í' to 'I', 'Ì' to 'I', 'Î' to 'I', 'Ï' to 'I', 'Ó' to 'O', 'Ò' to 'O', 'Ô' to 'O', 'Ö' to 'O', 'Õ' to 'O', 'Ú' to 'U', 'Ù' to 'U', 'Û' to 'U', 'Ü' to 'U', 'Ñ' to 'N', 'Ç' to 'C')
     private fun mayus(s: String): String = Js.latin1(s.uppercase().map { SIN_TILDE[it] ?: it }.joinToString(""))
+    // Lo más que guarda un QR (versión 40): uno mayor no se dibuja, como en render.mjs
+    private const val MAX_QR = 2953
     private fun qrEscPos(texto: Any?, tam: Int = 5): String {
       val data = Js.utf8(Js.str(Js.or(texto, "")))
+      if (data.size > MAX_QR) return ""
       val len = data.size + 3
       val b = StringBuilder()
       b.append(GS + "(k\u0004\u00001A2\u0000")
