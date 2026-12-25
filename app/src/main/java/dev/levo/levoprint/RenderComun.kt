@@ -704,7 +704,7 @@ class RenderComun(app: String) {
     if (t(pl, "montosOcultos")) b.append("Medios de pago: al contar la caja\n")
     b.append(linea("=") + CENTRO)
     if (t(pl, "qr")) b.append(qrEscPos(g(pl, "qr")) + "\n")
-    if (t(pl, "hash")) b.append("Hash: " + aAscii(Js.str(g(pl, "hash"))).take(28) + "\n")
+    if (t(pl, "hash")) b.append("Hash: " + Js.aAscii(Js.str(g(pl, "hash"))).take(28) + "\n")
     b.append("Representacion impresa del\ncomprobante electronico.\nConsulte en sunat.gob.pe\n")
     b.append(firma(pl) + CORTE)
     return b.toString()
