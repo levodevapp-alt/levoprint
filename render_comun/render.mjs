@@ -345,7 +345,15 @@ export function crearRender ({ app } = {}) {
     else t += centro('TOTAL', true) + destacado(total)
     // 7 · pagos, avisos, leyenda y despedida
     if (Number(d.icbper) > 0) t += dato('Incluye ICBPER (bolsas)', money(d.icbper))
-    for (const p of pl.montosOcultos ? [] : filas(pl.pagos)) { const m = medioPago(p.medio); t += dato(/^(credito|-)/i.test(m) ? m : 'Pago con ' + m, montoTotal(p.monto)) }
+    // [komo_propina_ticket] KOMO: la propina de la venta, justo debajo del total y sin sumarse a él. «Pagado con propina» = los pagos + la
+    // propina; con fiado no se escribe. Los comprobantes de SUNAT (renderCpe) no la llevan.
+    const tip = pl.montosOcultos ? {} : obj(pl.propina); const pagos = pl.montosOcultos ? [] : filas(pl.pagos)
+    const hayTip = totalOk(tip.monto) && Number(tip.monto) > 0
+    if (hayTip) t += dato('Propina (' + medioPago(tip.medio) + ')', money(tip.monto))
+    for (const p of pagos) { const m = medioPago(p.medio); t += dato(/^(credito|-)/i.test(m) ? m : 'Pago con ' + m, montoTotal(p.monto)) }
+    if (hayTip && pagos.length && pagos.every((p) => totalOk(p.monto) && limpio(p.medio).toUpperCase() !== 'CREDITO')) {
+      t += dato('Pagado con propina', money(pagos.reduce((s, p) => s + Math.round(Number(p.monto) * 100), Math.round(Number(tip.monto) * 100)) / 100))
+    }
     if (pl.montosOcultos) t += centro('Medios de pago: al contar la caja')
     if (pl.respaldo && pl.avisoRespaldo) t += centro(limpio(pl.avisoRespaldo), true)
     const props = pl.montosOcultos ? [] : filas(pl.propinas)

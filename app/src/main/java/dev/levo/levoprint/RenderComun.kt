@@ -322,7 +322,7 @@ object JsonOrdenado {
 class RenderComun(app: String) {
   companion object {
     /** sha256 (LF) de render_comun/render.mjs con el que este port se comparó (= render_comun/ORIGEN.json). */
-    const val RENDER_SHA256 = "48e5aa39b183d22a40e08fdbfbb6d32821938212a261c7ce092cff048c307e63"
+    const val RENDER_SHA256 = "f6d448d1d2500025474248e677c7d3f85d43699e3d4b60ec43a5b0a74baa7002"
     const val MAX_FILAS = 500
     private val APP_VALIDA = Regex("^[A-Z]{2,12}$")
     private const val ESC = "\u001b"
@@ -641,7 +641,16 @@ class RenderComun(app: String) {
     // 7 · pagos, avisos, leyenda y despedida
     if (Js.num(g(d, "icbper")) > 0) t.append(dato("Incluye ICBPER (bolsas)", money(g(d, "icbper"))))
     val ocultos = t(pl, "montosOcultos")
-    for (p in if (ocultos) emptyList() else filas(g(pl, "pagos"))) { val m = medioPago(g(p, "medio")); t.append(dato(if (RE_SIN_PAGO.containsMatchIn(m)) m else "Pago con $m", montoTotal(g(p, "monto")))) }
+    // [komo_propina_ticket] la propina de KOMO, debajo del total y sin sumarse a él; «Pagado con propina» = pagos + propina (nunca con fiado)
+    val tip = if (ocultos) emptyMap<String, Any?>() else obj(g(pl, "propina")); val pagos = if (ocultos) emptyList() else filas(g(pl, "pagos"))
+    val hayTip = totalOk(g(tip, "monto")) && Js.num(g(tip, "monto")) > 0
+    if (hayTip) t.append(dato("Propina (" + medioPago(g(tip, "medio")) + ")", money(g(tip, "monto"))))
+    for (p in pagos) { val m = medioPago(g(p, "medio")); t.append(dato(if (RE_SIN_PAGO.containsMatchIn(m)) m else "Pago con $m", montoTotal(g(p, "monto")))) }
+    if (hayTip && pagos.isNotEmpty() && pagos.all { p -> totalOk(g(p, "monto")) && limpio(g(p, "medio")).uppercase() != "CREDITO" }) {
+      var junto = Js.round(Js.num(g(tip, "monto")) * 100)
+      for (p in pagos) junto += Js.round(Js.num(g(p, "monto")) * 100)
+      t.append(dato("Pagado con propina", money(junto / 100)))
+    }
     if (ocultos) t.append(centro("Medios de pago: al contar la caja"))
     if (t(pl, "respaldo") && t(pl, "avisoRespaldo")) t.append(centro(limpio(g(pl, "avisoRespaldo")), true))
     val props = if (ocultos) emptyList() else filas(g(pl, "propinas"))

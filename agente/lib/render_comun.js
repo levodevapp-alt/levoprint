@@ -1,6 +1,6 @@
 // GENERADO por render_comun/sincronizar.mjs desde render_comun/render.mjs (= levodev-modules core/print/render.mjs).
 // NO editar: se reescribe al sincronizar y empaquetar.mjs no arma el .exe si no cuadra con el hash.
-// sha256 de render.mjs (LF): 48e5aa39b183d22a40e08fdbfbb6d32821938212a261c7ce092cff048c307e63
+// sha256 de render.mjs (LF): f6d448d1d2500025474248e677c7d3f85d43699e3d4b60ec43a5b0a74baa7002
 'use strict'
 // @ts-nocheck
 // ============================================================
@@ -349,7 +349,15 @@ function crearRender ({ app } = {}) {
     else t += centro('TOTAL', true) + destacado(total)
     // 7 · pagos, avisos, leyenda y despedida
     if (Number(d.icbper) > 0) t += dato('Incluye ICBPER (bolsas)', money(d.icbper))
-    for (const p of pl.montosOcultos ? [] : filas(pl.pagos)) { const m = medioPago(p.medio); t += dato(/^(credito|-)/i.test(m) ? m : 'Pago con ' + m, montoTotal(p.monto)) }
+    // [komo_propina_ticket] KOMO: la propina de la venta, justo debajo del total y sin sumarse a él. «Pagado con propina» = los pagos + la
+    // propina; con fiado no se escribe. Los comprobantes de SUNAT (renderCpe) no la llevan.
+    const tip = pl.montosOcultos ? {} : obj(pl.propina); const pagos = pl.montosOcultos ? [] : filas(pl.pagos)
+    const hayTip = totalOk(tip.monto) && Number(tip.monto) > 0
+    if (hayTip) t += dato('Propina (' + medioPago(tip.medio) + ')', money(tip.monto))
+    for (const p of pagos) { const m = medioPago(p.medio); t += dato(/^(credito|-)/i.test(m) ? m : 'Pago con ' + m, montoTotal(p.monto)) }
+    if (hayTip && pagos.length && pagos.every((p) => totalOk(p.monto) && limpio(p.medio).toUpperCase() !== 'CREDITO')) {
+      t += dato('Pagado con propina', money(pagos.reduce((s, p) => s + Math.round(Number(p.monto) * 100), Math.round(Number(tip.monto) * 100)) / 100))
+    }
     if (pl.montosOcultos) t += centro('Medios de pago: al contar la caja')
     if (pl.respaldo && pl.avisoRespaldo) t += centro(limpio(pl.avisoRespaldo), true)
     const props = pl.montosOcultos ? [] : filas(pl.propinas)
@@ -497,5 +505,5 @@ function crearRender ({ app } = {}) {
   return { render, renderBase64, pieMarca }
 }
 
-const RENDER_SHA256 = '48e5aa39b183d22a40e08fdbfbb6d32821938212a261c7ce092cff048c307e63'
+const RENDER_SHA256 = 'f6d448d1d2500025474248e677c7d3f85d43699e3d4b60ec43a5b0a74baa7002'
 module.exports = { crearRender, envolver, MAX_FILAS, RENDER_SHA256 }
