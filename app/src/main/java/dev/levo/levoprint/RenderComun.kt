@@ -317,7 +317,7 @@ object JsonOrdenado {
 class RenderComun(app: String) {
   companion object {
     /** sha256 (LF) de render_comun/render.mjs con el que este port se comparó (= render_comun/ORIGEN.json). */
-    const val RENDER_SHA256 = "d481f9962b75dbca5b7ba39107e380fe78c72712e978ebaadbf1666c61f18da3"
+    const val RENDER_SHA256 = "7c9f412787f83df3abc0352b83df4063d403cf500171408e14c3ea00bfb44f8a"
     const val MAX_FILAS = 500
     private val APP_VALIDA = Regex("^[A-Z]{2,12}$")
     private const val ESC = "\u001b"
@@ -397,7 +397,7 @@ class RenderComun(app: String) {
     private fun cantidad(v: Any?): String { val n = Js.num(v); return if (n.isNaN() || n.isInfinite()) "0" else Js.numStr(Js.round(n * 1000) / 1000) }
     private fun limpio(v: Any?): String = if (v is String || v is Number) Js.trim(Js.str(v)) else ""
     private fun obj(v: Any?): Any? = if (v is Map<*, *>) v else emptyMap<String, Any?>()
-    private val MEDIO = mapOf("EFECTIVO" to "Efectivo", "VIRTUAL" to "Yape/Plin", "TARJETA" to "Tarjeta", "CREDITO" to "Credito (fiado)", "DIRECTA" to "Directa")
+    private val MEDIO = mapOf("EFECTIVO" to "Efectivo", "VIRTUAL" to "Yape/Plin", "YAPE" to "Yape/Plin", "PLIN" to "Yape/Plin", "TARJETA" to "Tarjeta", "CREDITO" to "Credito (fiado)", "DIRECTA" to "Directa", "EN MANO" to "Directa")
     private val ORIGEN = mapOf("DIRECTO" to "Venta directa", "TURNO" to "Turno", "ALQUILER" to "Alquiler de silla")
     private fun medioPago(m: Any?): String {
       val t = limpio(m); val k = t.uppercase()

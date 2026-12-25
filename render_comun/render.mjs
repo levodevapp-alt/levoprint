@@ -70,7 +70,8 @@ function dos (v) {
 const cantidad = (n) => { const v = Number(n); return Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : '0' }
 const limpio = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '')
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
-const MEDIO = { EFECTIVO: 'Efectivo', VIRTUAL: 'Yape/Plin', TARJETA: 'Tarjeta', CREDITO: 'Credito (fiado)', DIRECTA: 'Directa' }
+// KUTI manda el medio ya escrito («Yape», «En mano»): aquí se dice como en el papel digital y en los botones de cobro.
+const MEDIO = { EFECTIVO: 'Efectivo', VIRTUAL: 'Yape/Plin', YAPE: 'Yape/Plin', PLIN: 'Yape/Plin', TARJETA: 'Tarjeta', CREDITO: 'Credito (fiado)', DIRECTA: 'Directa', 'EN MANO': 'Directa' }
 const ORIGEN = { DIRECTO: 'Venta directa', TURNO: 'Turno', ALQUILER: 'Alquiler de silla' }
 function medioPago (m) { const t = limpio(m); const k = t.toUpperCase(); return MEDIO[k] || (k ? (t === k ? k.charAt(0) + k.slice(1).toLowerCase() : t) : '-') }
 // '2026-12-24' → '24/12/2026'

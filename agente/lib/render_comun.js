@@ -1,6 +1,6 @@
 // GENERADO por render_comun/sincronizar.mjs desde render_comun/render.mjs (= levodev-modules core/print/render.mjs).
 // NO editar: se reescribe al sincronizar y empaquetar.mjs no arma el .exe si no cuadra con el hash.
-// sha256 de render.mjs (LF): d481f9962b75dbca5b7ba39107e380fe78c72712e978ebaadbf1666c61f18da3
+// sha256 de render.mjs (LF): 7c9f412787f83df3abc0352b83df4063d403cf500171408e14c3ea00bfb44f8a
 'use strict'
 // @ts-nocheck
 // ============================================================
@@ -74,7 +74,8 @@ function dos (v) {
 const cantidad = (n) => { const v = Number(n); return Number.isFinite(v) ? String(Math.round(v * 1000) / 1000) : '0' }
 const limpio = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '')
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
-const MEDIO = { EFECTIVO: 'Efectivo', VIRTUAL: 'Yape/Plin', TARJETA: 'Tarjeta', CREDITO: 'Credito (fiado)', DIRECTA: 'Directa' }
+// KUTI manda el medio ya escrito («Yape», «En mano»): aquí se dice como en el papel digital y en los botones de cobro.
+const MEDIO = { EFECTIVO: 'Efectivo', VIRTUAL: 'Yape/Plin', YAPE: 'Yape/Plin', PLIN: 'Yape/Plin', TARJETA: 'Tarjeta', CREDITO: 'Credito (fiado)', DIRECTA: 'Directa', 'EN MANO': 'Directa' }
 const ORIGEN = { DIRECTO: 'Venta directa', TURNO: 'Turno', ALQUILER: 'Alquiler de silla' }
 function medioPago (m) { const t = limpio(m); const k = t.toUpperCase(); return MEDIO[k] || (k ? (t === k ? k.charAt(0) + k.slice(1).toLowerCase() : t) : '-') }
 // '2026-12-24' → '24/12/2026'
@@ -483,5 +484,5 @@ function crearRender ({ app } = {}) {
   return { render, renderBase64, pieMarca }
 }
 
-const RENDER_SHA256 = 'd481f9962b75dbca5b7ba39107e380fe78c72712e978ebaadbf1666c61f18da3'
+const RENDER_SHA256 = '7c9f412787f83df3abc0352b83df4063d403cf500171408e14c3ea00bfb44f8a'
 module.exports = { crearRender, envolver, MAX_FILAS, RENDER_SHA256 }
